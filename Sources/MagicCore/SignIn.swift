@@ -66,17 +66,17 @@ public actor ChatGPTSignIn {
         let page = url.url!
         let back = try await Callback.wait(port: Self.port, path: "/auth/callback", state: state, ready: { open(page) })
         if let e = back["error"] {
-            throw ModelError.message(e == "access_denied" ? "Sign-in was declined." : "Sign-in failed: \(Risk.clean(back["error_description"] ?? e, limit: 200))")
+            throw ModelError.message(e == "access_denied" ? L("Sign-in was declined.", "Вхід відхилено.") : L("Sign-in failed: \(Risk.clean(back["error_description"] ?? e, limit: 200))", "Не вдалося ввійти: \(Risk.clean(back["error_description"] ?? e, limit: 200))"))
         }
-        guard let code = back["code"] else { throw ModelError.message("Sign-in did not finish. Try again.") }
+        guard let code = back["code"] else { throw ModelError.message(L("Sign-in did not finish. Try again.", "Вхід не завершено. Спробуйте ще раз.")) }
         let client = back["client_id"] ?? known ?? ""
-        guard !client.isEmpty, known == nil || known == client else { throw ModelError.message("Sign-in returned a different app identity. Sign out and try again.") }
+        guard !client.isEmpty, known == nil || known == client else { throw ModelError.message(L("Sign-in returned a different app identity. Sign out and try again.", "Під час входу повернулися дані іншої програми. Вийдіть і спробуйте ще раз.")) }
         if let granted = back["scope"], !granted.split(separator: " ").contains(Substring(Self.scopeNeeded)) {
-            throw ModelError.message("The permission to use your ChatGPT plan was not given.")
+            throw ModelError.message(L("The permission to use your ChatGPT plan was not given.", "Дозвіл користуватися вашою підпискою ChatGPT не надано."))
         }
         let json = try await Self.token(["grant_type": "authorization_code", "client_id": client, "code": code, "code_verifier": verifier,
                                          "redirect_uri": Self.redirect, "resource": Self.resource])
-        guard let id = json["id_token"] as? String else { throw ModelError.message("Sign-in did not return an identity. Try again.") }
+        guard let id = json["id_token"] as? String else { throw ModelError.message(L("Sign-in did not return an identity. Try again.", "Вхід не підтвердив, хто ви. Спробуйте ще раз.")) }
         let claims = try await Self.verify(id, client: client, nonce: nonce)
         try keep(json, client: client, email: claims["email"] as? String, oldRefresh: nil, oldID: id)
     }
@@ -92,7 +92,7 @@ public actor ChatGPTSignIn {
 
     /// A token that is valid now. The refresh token changes with every use, so refreshes never overlap.
     public func accessToken() async throws -> String {
-        guard let t = tokens else { throw ModelError.message("Sign in with ChatGPT in Settings first.") }
+        guard let t = tokens else { throw ModelError.message(L("Sign in with ChatGPT in Settings first.", "Спершу ввійдіть через ChatGPT у налаштуваннях.")) }
         if t.expires.timeIntervalSinceNow > 120 { return t.access }
         if let refreshing { return try await refreshing.value.access }
         let work = Task { () throws -> Tokens in
@@ -104,13 +104,13 @@ public actor ChatGPTSignIn {
         defer { refreshing = nil }
         do { return try await work.value.access }
         catch ModelError.http(let code, _) where [400, 401].contains(code) {
-            throw ModelError.message("The ChatGPT sign-in has ended. Sign in again in Settings.")
+            throw ModelError.message(L("The ChatGPT sign-in has ended. Sign in again in Settings.", "Термін входу в ChatGPT минув. Увійдіть знову в налаштуваннях."))
         }
     }
 
     private func keep(_ json: [String: Any], client: String, email: String?, oldRefresh: String?, oldID: String) throws {
         guard let access = json["access_token"] as? String, let refresh = json["refresh_token"] as? String ?? oldRefresh else {
-            throw ModelError.message("Sign-in did not return what is needed. Try again.")
+            throw ModelError.message(L("Sign-in did not return what is needed. Try again.", "Вхід не повернув потрібних даних. Спробуйте ще раз."))
         }
         let t = Tokens(clientID: client, access: access, refresh: refresh, id: json["id_token"] as? String ?? oldID,
                        expires: Date().addingTimeInterval(json["expires_in"] as? Double ?? 3000), email: email)
@@ -148,7 +148,7 @@ public actor ChatGPTSignIn {
     }
 
     static func check(_ jwt: String, keys: [[String: Any]], client: String, nonce: String, now: Date) throws -> [String: Any] {
-        let bad = ModelError.message("The sign-in answer could not be verified. Try again.")
+        let bad = ModelError.message(L("The sign-in answer could not be verified. Try again.", "Не вдалося перевірити відповідь під час входу. Спробуйте ще раз."))
         let parts = jwt.split(separator: ".").map(String.init)
         guard parts.count == 3, let head = data(parts[0]).flatMap({ jsonObject(String(decoding: $0, as: UTF8.self)) }), head["alg"] as? String == "RS256",
               let claims = data(parts[1]).flatMap({ jsonObject(String(decoding: $0, as: UTF8.self)) }), let signature = data(parts[2]),
@@ -210,7 +210,7 @@ enum Callback {
                 listener.stateUpdateHandler = { s in
                     switch s {
                     case .ready: ready()
-                    case .failed: once.finish(.failure(ModelError.message("Another program is using port \(port). Close it and try again.")))
+                    case .failed: once.finish(.failure(ModelError.message(L("Another program is using port \(port). Close it and try again.", "Порт \(port) зайнятий іншою програмою. Закрийте її та спробуйте ще раз."))))
                     case .cancelled: once.finish(.failure(CancellationError()))
                     default: break
                     }
@@ -227,7 +227,7 @@ enum Callback {
                         for i in url?.queryItems ?? [] { q[i.name] = i.value }
                         // Any other visit, or one without our own state value, is not the sign-in.
                         let ours = url?.path == path && q["state"] == state
-                        let text = ours ? "You can close this page and go back to the app." : "Nothing here."
+                        let text = ours ? L("You can close this page and go back to the app.", "Можете закрити цю сторінку й повернутися до програми.") : L("Nothing here.", "Тут нічого немає.")
                         let html = "<!doctype html><meta charset=utf-8><title>Sign-in</title><body style='font:17px -apple-system;margin:20vh auto;text-align:center'>\(text)"
                         let answer = "HTTP/1.1 \(ours ? "200 OK" : "404 Not Found")\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)"
                         conn.send(content: Data(answer.utf8), completion: .contentProcessed { _ in
@@ -237,7 +237,7 @@ enum Callback {
                     }
                 }
                 listener.start(queue: queue)
-                queue.asyncAfter(deadline: .now() + minutes * 60) { once.finish(.failure(ModelError.message("Sign-in took too long. Try again."))) }
+                queue.asyncAfter(deadline: .now() + minutes * 60) { once.finish(.failure(ModelError.message(L("Sign-in took too long. Try again.", "Вхід тривав надто довго. Спробуйте ще раз.")))) }
             }
         } onCancel: { listener.cancel() }
     }

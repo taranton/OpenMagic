@@ -1,4 +1,5 @@
 import Foundation
+import MagicCore
 
 struct HistoryItem: Codable, Identifiable, Hashable {
     var id: UUID
@@ -28,10 +29,17 @@ final class Library: ObservableObject {
         if let d = try? Data(contentsOf: historyURL), let h = try? JSONDecoder().decode([HistoryItem].self, from: d) { history = h }
         if let d = try? Data(contentsOf: promptsURL), let p = try? JSONDecoder().decode([SavedPrompt].self, from: d) { prompts = p }
         else {
-            prompts = ["Compress this video to under 100 MB, best quality that fits", "Convert these images to JPG into a new folder", "Merge these PDFs into one"]
-                .map { SavedPrompt(text: $0) }
+            prompts = Self.examples
         }
     }
+
+    private static var examples: [SavedPrompt] {
+        [L("Compress this video to under 100 MB, best quality that fits", "Стисни це відео до 100 МБ, з найкращою можливою якістю"),
+         L("Convert these images to JPG into a new folder", "Перетвори ці зображення на JPG у новій папці"),
+         L("Merge these PDFs into one", "Об’єднай ці PDF в один")].map { SavedPrompt(text: $0) }
+    }
+    /// The examples change with the language until the user has a list of their own.
+    func languageChanged() { if !FileManager.default.fileExists(atPath: promptsURL.path) { prompts = Self.examples } }
 
     func record(_ item: HistoryItem) {
         history.removeAll { $0.id == item.id }

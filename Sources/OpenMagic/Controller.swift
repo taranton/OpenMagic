@@ -28,12 +28,12 @@ final class Controller: ObservableObject {
         var text: String {
             switch self {
             case .setup(let t): return t
-            case .noTools(let m): return "\(m) cannot use tools, so it cannot work on files. Choose another model."
-            case .finder: return "macOS does not let \(App.name) see what is selected in Finder. Allow it under Automation, or right-click the files: Services → \(App.name)."
+            case .noTools(let m): return L("\(m) cannot use tools, so it cannot work on files. Choose another model.", "\(m) не вміє користуватися інструментами, тому не може працювати з файлами. Виберіть іншу модель.")
+            case .finder: return L("macOS does not let \(App.name) see what is selected in Finder. Allow it under Automation, or right-click the files: Services → \(App.name).", "macOS не дозволяє \(App.name) бачити, що вибрано у Finder. Дозвольте це в розділі «Автоматизація» або клацніть файли правою кнопкою: Служби → \(App.name).")
             }
         }
         var icon: String { self == .finder ? "folder.badge.questionmark" : "slider.horizontal.3" }
-        var button: String { self == .finder ? "Open System Settings" : "Open Settings" }
+        var button: String { self == .finder ? L("Open System Settings", "Відкрити системні параметри") : L("Open Settings", "Відкрити налаштування") }
         var canDismiss: Bool { self == .finder }
     }
 
@@ -112,6 +112,8 @@ final class Controller: ObservableObject {
         else { SettingsWindow.show() }
     }
 
+    func languageChanged() { library.languageChanged(); objectWillChange.send() }
+
     func refocusPanel() { panel?.reveal(focus: true) }
 
     /// A running task keeps going; the panel comes back with a question or the result.
@@ -165,7 +167,7 @@ final class Controller: ObservableObject {
             await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
             if !reply.isEmpty { entries.append(.reply(UUID(), reply)) }
             if let problem { entries.append(.note(UUID(), problem)) }
-            else if reply.isEmpty { entries.append(.note(UUID(), "The assistant gave no answer.")) }
+            else if reply.isEmpty { entries.append(.note(UUID(), L("The assistant gave no answer.", "Асистент нічого не відповів."))) }
             if !made.isEmpty { entries.append(.made(UUID(), made)) }
             finish(reply: reply.isEmpty ? problem ?? "" : reply, ok: problem == nil && !reply.isEmpty)
             panel?.reveal(focus: false)
@@ -209,8 +211,8 @@ final class Controller: ObservableObject {
         }
         task?.cancel()
         confirmation?.resolve(false)
-        entries.append(.note(UUID(), "Stopped."))
-        finish(reply: "Stopped.", ok: false)
+        entries.append(.note(UUID(), L("Stopped.", "Зупинено.")))
+        finish(reply: L("Stopped.", "Зупинено."), ok: false)
         // The conversation was cut in the middle of a step; a follow-up starts afresh.
         if let agent { Task { await agent.close() } }
         agent = nil
@@ -222,7 +224,7 @@ final class Controller: ObservableObject {
         case .activity(let k): status = phrases[k] + (phrases[k].hasSuffix("…") ? "" : "…")
         case .step(let s): entries.append(.step(s.id, s)); steps += 1
         case .answered(let yes): entries.append(.decision(UUID(), yes))
-        case .kept(let folder): entries.append(.note(UUID(), "The Trash did not take the earlier version. It is in \(folder)"))
+        case .kept(let folder): entries.append(.note(UUID(), L("The Trash did not take the earlier version. It is in \(folder)", "Смітник не прийняв попередню версію. Вона тут: \(folder)")))
         case .trashed(let names): entries.append(.note(UUID(), "🗑 " + names.map { Risk.clean($0, limit: 60) }.joined(separator: ", ")))
         }
     }

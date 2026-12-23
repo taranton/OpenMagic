@@ -34,6 +34,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleName</key><string>$NAME</string>
   <key>CFBundleDisplayName</key><string>$NAME</string>
   <key>CFBundleIdentifier</key><string>$ID</string>
@@ -64,6 +65,20 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 plutil -lint -s "$APP/Contents/Info.plist"
+
+# What macOS itself shows in its permission questions, and which languages the app speaks.
+mkdir -p "$APP/Contents/Resources/en.lproj" "$APP/Contents/Resources/uk.lproj"
+print '/* the English texts are in Info.plist */' > "$APP/Contents/Resources/en.lproj/InfoPlist.strings"
+cat > "$APP/Contents/Resources/uk.lproj/InfoPlist.strings" <<'STRINGS'
+"NSAppleEventsUsageDescription" = "Щоб узяти файли, вибрані у Finder, коли ви натискаєте клавіатурне скорочення.";
+"NSLocalNetworkUsageDescription" = "Щоб зв’язатися з моделлю ШІ на іншому комп’ютері вашої мережі, якщо ви її налаштуєте.";
+"NSDesktopFolderUsageDescription" = "Щоб працювати з файлами, які ви там виберете.";
+"NSDocumentsFolderUsageDescription" = "Щоб працювати з файлами, які ви там виберете.";
+"NSDownloadsFolderUsageDescription" = "Щоб працювати з файлами, які ви там виберете.";
+"NSRemovableVolumesUsageDescription" = "Щоб працювати з файлами, які ви там виберете.";
+"NSNetworkVolumesUsageDescription" = "Щоб працювати з файлами, які ви там виберете.";
+STRINGS
+plutil -lint -s "$APP/Contents/Resources/uk.lproj/InfoPlist.strings"
 
 if [[ -n "${SIGN_ID:-}" ]]; then
   codesign --force --options runtime --timestamp --entitlements Scripts/entitlements.plist --sign "$SIGN_ID" "$APP"

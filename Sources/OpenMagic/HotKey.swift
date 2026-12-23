@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import MagicCore
 import SwiftUI
 
 struct Shortcut: Codable, Equatable {
@@ -63,13 +64,13 @@ struct ShortcutField: View {
         HStack(spacing: 8) {
             if shortcut != nil, monitor == nil {
                 Button { shortcut = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
-                    .buttonStyle(.plain).help("Turn off").accessibilityLabel("Turn the shortcut off")
+                    .buttonStyle(.plain).help(L("Turn off", "Вимкнути")).accessibilityLabel(L("Turn the shortcut off", "Вимкнути скорочення"))
             }
             Button { monitor == nil ? start() : stop() } label: {
                 HStack(spacing: 4) {
-                    if monitor != nil { Text("Press the keys…").font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 6).frame(height: 24) }
+                    if monitor != nil { Text(L("Press the keys…", "Натисніть клавіші…")).font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 6).frame(height: 24) }
                     else if let s = shortcut { ForEach(Array(caps(s.label).enumerated()), id: \.offset) { _, c in cap(c) } }
-                    else { Text("Set shortcut…").font(.system(size: 12)).padding(.horizontal, 6).frame(height: 24) }
+                    else { Text(L("Set shortcut…", "Задати клавіші…")).font(.system(size: 12)).padding(.horizontal, 6).frame(height: 24) }
                 }
                 .padding(4)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.05)))
@@ -77,8 +78,8 @@ struct ShortcutField: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Click, then press a new combination")
-            .accessibilityLabel("Shortcut \(shortcut?.label ?? "none"), change")
+            .help(L("Click, then press a new combination", "Клацніть і натисніть нову комбінацію"))
+            .accessibilityLabel(L("Shortcut \(shortcut?.label ?? "none"), change", "Клавіатурне скорочення: \(shortcut?.label ?? "немає"), змінити"))
         }
         .onDisappear(perform: stop)
         // Closing the window or clicking elsewhere ends it, or the shortcut would stay off.

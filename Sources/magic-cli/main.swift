@@ -28,6 +28,7 @@ let data = opts["data"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.
 let workspace = Workspace(root: data)
 workspace.prepare()
 let answer = opts["answer"]
+AppLanguage.use(opts["language"] ?? "en")
 let agent = Agent(items: files, workspace: workspace, connection: connection, language: opts["language"] ?? "en", handlers: .init(
     ask: { q in
         print("❓ " + q.facts.joined(separator: " ") + " " + q.undo + "\n   → \(answer == "yes" ? "yes" : "no")")

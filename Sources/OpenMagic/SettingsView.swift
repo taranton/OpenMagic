@@ -13,7 +13,6 @@ enum SettingsWindow {
             let host = NSHostingController(rootView: SettingsView(choice: page))
             host.safeAreaRegions = []      // the content reaches under the title bar
             let w = NSWindow(contentViewController: host)
-            w.title = "\(App.name) Settings"
             w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
@@ -23,6 +22,7 @@ enum SettingsWindow {
             w.center()
             window = w
         }
+        window?.title = L("\(App.name) Settings", "Налаштування \(App.name)")
         if quietly { window?.orderBack(nil); return }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
@@ -38,7 +38,7 @@ struct SettingsView: View {
     enum Page: String, CaseIterable, Identifiable {
         case model, general, safety
         var id: String { rawValue }
-        var title: String { switch self { case .model: "AI model"; case .general: "General"; case .safety: "Safety" } }
+        var title: String { switch self { case .model: L("AI model", "Модель ШІ"); case .general: L("General", "Загальні"); case .safety: L("Safety", "Безпека") } }
         var icon: String { switch self { case .model: "sparkles"; case .general: "gearshape.fill"; case .safety: "lock.shield.fill" } }
         var color: Color { switch self { case .model: Style.spectrum[1]; case .general: .gray; case .safety: .green } }
     }
@@ -76,6 +76,7 @@ struct SettingsView: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .ignoresSafeArea()
         .onChange(of: s.provider) { _, _ in key = ""; list = []; check = .idle; signInError = nil }
+        .onChange(of: s.language) { _, _ in check = .idle; loginProblem = nil }
         .onChange(of: s.address) { _, _ in key = ""; list = []; check = .idle }
     }
 
@@ -95,7 +96,7 @@ struct SettingsView: View {
                         badge(p.icon, p.color, 22)
                         Text(p.title).font(.system(size: 13, weight: choice.page == p ? .semibold : .regular))
                         Spacer(minLength: 0)
-                        if p == .model, s.missing != nil { Circle().fill(.orange).frame(width: 7, height: 7).accessibilityLabel("Needs setting up") }
+                        if p == .model, s.missing != nil { Circle().fill(.orange).frame(width: 7, height: 7).accessibilityLabel(L("Needs setting up", "Потрібно налаштувати")) }
                     }
                     .padding(.horizontal, 8).padding(.vertical, 6)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(choice.page == p ? 0.09 : 0)))
@@ -105,7 +106,7 @@ struct SettingsView: View {
                 .accessibilityAddTraits(choice.page == p ? .isSelected : [])
             }
             Spacer()
-            Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–")")
+            Text(L("Version", "Версія") + " " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"))
                 .font(.system(size: 11)).foregroundStyle(.tertiary).frame(maxWidth: .infinity)
         }
         .padding(12)
@@ -117,7 +118,7 @@ struct SettingsView: View {
     // MARK: AI model
 
     @ViewBuilder private var modelPage: some View {
-        heading("AI model", "Choose who does the thinking. You can change it at any time.")
+        heading(L("AI model", "Модель ШІ"), L("Choose who does the thinking. You can change it at any time.", "Виберіть, хто думатиме. Змінити можна будь-коли."))
         HStack(spacing: 8) { ForEach([Provider.compatible, .chatgpt, .openai, .anthropic, .gemini]) { tile($0) } }
         card {
             connection
@@ -125,23 +126,26 @@ struct SettingsView: View {
             modelRow
             if s.provider == .compatible {
                 line
-                row("Think before acting", "Better on hard tasks, much slower") { Toggle("", isOn: $s.thinking).labelsHidden().toggleStyle(.switch).controlSize(.small) }
+                row(L("Think before acting", "Думати перед дією"), L("Better on hard tasks, much slower", "Краще для складних завдань, але значно повільніше")) { Toggle("", isOn: $s.thinking).labelsHidden().toggleStyle(.switch).controlSize(.small) }
             }
         }
         statusCard
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: s.connection.isLocal ? "lock.fill" : "cloud.fill").font(.system(size: 11)).foregroundStyle(s.connection.isLocal ? Color.green : .secondary)
-            small(s.connection.isLocal ? "The model runs on this Mac. Nothing leaves it."
-                  : "Your request, file names and whatever the assistant reads to do the task go to \(s.provider == .compatible ? "this server" : s.provider == .chatgpt ? "OpenAI" : s.provider.title). It does not upload the files themselves.")
+            small(s.connection.isLocal ? L("The model runs on this Mac. Nothing leaves it.", "Модель працює на цьому Mac. Нічого не виходить за його межі.")
+                  : L("Your request, file names and whatever the assistant reads to do the task go to \(receiver). It does not upload the files themselves.",
+                      "Ваш запит, назви файлів і те, що асистент читає для завдання, надсилаються до \(receiver). Самі файли туди не передаються."))
         }
         .padding(.horizontal, 4)
     }
 
+    private var receiver: String { s.provider == .compatible ? L("this server", "цього сервера") : s.provider == .chatgpt ? "OpenAI" : s.provider.title }
+
     private func tile(_ p: Provider) -> some View {
         let on = s.provider == p
         let (icon, name): (String, String) = switch p {
-        case .compatible: ("desktopcomputer", "Local or own")
-        case .chatgpt: ("person.crop.circle.badge.checkmark", "ChatGPT plan")
+        case .compatible: ("desktopcomputer", L("Local or own", "Своя модель"))
+        case .chatgpt: ("person.crop.circle.badge.checkmark", L("ChatGPT plan", "План ChatGPT"))
         case .openai: ("key.fill", "OpenAI")
         case .anthropic: ("key.fill", "Anthropic")
         case .gemini: ("key.fill", "Gemini")
@@ -166,7 +170,7 @@ struct SettingsView: View {
     @ViewBuilder private var connection: some View {
         switch s.provider {
         case .compatible:
-            row("Address") {
+            row(L("Address", "Адреса")) {
                 field { TextField("", text: $s.address, prompt: Text("http://localhost:11434/v1")).autocorrectionDisabled() }
                 Menu {
                     Button("Ollama") { s.address = "http://localhost:11434/v1" }
@@ -177,27 +181,27 @@ struct SettingsView: View {
                     Button("Groq") { s.address = "https://api.groq.com/openai/v1" }
                     Button("Mistral") { s.address = "https://api.mistral.ai/v1" }
                     Button("DeepSeek") { s.address = "https://api.deepseek.com/v1" }
-                } label: { Text("Presets") }.frame(width: Self.side)
+                } label: { Text(L("Presets", "Вибрати")) }.frame(width: Self.side)
             }
             line
-            keyRow("If the server needs it")
+            keyRow(L("If the server needs it", "Якщо потрібен"))
             if Connection.sendsKeyInClear(s.address), s.hasKey {
-                warning("This address is not encrypted: others on the same network could read the key and your requests.")
+                warning(L("This address is not encrypted: others on the same network could read the key and your requests.", "Ця адреса без шифрування: інші в тій самій мережі можуть прочитати ключ і ваші запити."))
             }
         case .openai: keyRow("platform.openai.com")
         case .anthropic: keyRow("platform.claude.com")
         case .gemini: keyRow("aistudio.google.com")
         case .chatgpt:
-            row("Account", s.signedIn ? "Using ChatGPT plan" : "Uses your ChatGPT plan, no key needed") {
+            row(L("Account", "Обліковий запис"), s.signedIn ? L("Using ChatGPT plan", "Використовується підписка ChatGPT") : L("Uses your ChatGPT plan, no key needed", "Ваша підписка ChatGPT, без ключа")) {
                 if s.signedIn {
-                    Link("Manage usage", destination: URL(string: "https://chatgpt.com/settings/usage")!).font(.system(size: 12))
-                    Button("Sign out") { Task { await s.chatGPT.signOut(); s.signedIn = false; list = []; check = .idle } }
+                    Link(L("Manage usage", "Використання"), destination: URL(string: "https://chatgpt.com/settings/usage")!).font(.system(size: 12))
+                    Button(L("Sign out", "Вийти")) { Task { await s.chatGPT.signOut(); s.signedIn = false; list = []; check = .idle } }
                 } else if let t = signingIn {
                     ProgressView().controlSize(.small)
-                    small("Finish in your browser…")
-                    Button("Cancel") { t.cancel() }
+                    small(L("Finish in your browser…", "Завершіть у браузері…"))
+                    Button(L("Cancel", "Скасувати")) { t.cancel() }
                 } else {
-                    Button("Continue with ChatGPT") { signIn() }.buttonStyle(.borderedProminent)
+                    Button(L("Continue with ChatGPT", "Увійти через ChatGPT")) { signIn() }.buttonStyle(.borderedProminent)
                 }
             }
             if let e = signInError { warning(e) }
@@ -205,33 +209,33 @@ struct SettingsView: View {
     }
 
     private func keyRow(_ hint: String) -> some View {
-        row("Key", hint) {
+        row(L("Key", "Ключ"), hint) {
             if s.hasKey {
-                Label("Saved in Keychain", systemImage: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(.green)
-                Button("Remove") { if s.saveKey("") { check = .idle } else { check = .failed("The key could not be removed from the Keychain.") } }
+                Label(L("Saved in Keychain", "Збережено у В’язці"), systemImage: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(.green)
+                Button(L("Remove", "Вилучити")) { if s.saveKey("") { check = .idle } else { check = .failed(L("The key could not be removed from the Keychain.", "Не вдалося вилучити ключ із В’язки.")) } }
             } else {
-                field { SecureField("", text: $key, prompt: Text("Paste your key")).onSubmit(saveKey) }
-                Button(action: saveKey) { Text("Save").frame(maxWidth: .infinity) }.frame(width: Self.side).disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
+                field { SecureField("", text: $key, prompt: Text(L("Paste your key", "Вставте ключ"))).onSubmit(saveKey) }
+                Button(action: saveKey) { Text(L("Save", "Зберегти")).frame(maxWidth: .infinity) }.frame(width: Self.side).disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
     }
 
     private func saveKey() {
-        guard s.saveKey(key) else { check = .failed("The key could not be saved in the Keychain."); return }
+        guard s.saveKey(key) else { check = .failed(L("The key could not be saved in the Keychain.", "Не вдалося зберегти ключ у В’язці.")); return }
         key = ""; loadModels()
     }
 
     @State private var choosing = false
     private var modelRow: some View {
-        row("Model") {
-            field { TextField("", text: Binding(get: { s.model }, set: { s.model = $0; check = .idle }), prompt: Text("Name of the model")).autocorrectionDisabled() }
+        row(L("Model", "Модель")) {
+            field { TextField("", text: Binding(get: { s.model }, set: { s.model = $0; check = .idle }), prompt: Text(L("Name of the model", "Назва моделі"))).autocorrectionDisabled() }
             if list.count > 20 {
-                Button { choosing = true } label: { Text("Choose…").frame(maxWidth: .infinity) }.frame(width: Self.side)
+                Button { choosing = true } label: { Text(L("Choose…", "Вибрати…")).frame(maxWidth: .infinity) }.frame(width: Self.side)
                     .popover(isPresented: $choosing, arrowEdge: .trailing) { ModelPicker(list: list) { s.model = $0; check = .idle; choosing = false } }
             } else if !list.isEmpty {
-                Menu("Choose") { ForEach(list) { m in Button(m.name) { s.model = m.id; check = .idle } } }.frame(width: Self.side)
+                Menu(L("Choose", "Вибрати")) { ForEach(list) { m in Button(m.name) { s.model = m.id; check = .idle } } }.frame(width: Self.side)
             } else {
-                Button(action: loadModels) { Text("Show models").frame(maxWidth: .infinity) }.frame(width: Self.side)
+                Button(action: loadModels) { Text(L("Show models", "Показати")).frame(maxWidth: .infinity) }.frame(width: Self.side)
             }
         }
     }
@@ -240,14 +244,14 @@ struct SettingsView: View {
     private var statusCard: some View {
         let (icon, color, title, text): (String, Color, String, String) = switch check {
         case .running(let t): ("ellipsis", .gray, t, "")
-        case .failed(let t): ("exclamationmark", .orange, "Something is not right", t)
-        case .ok(let t) where s.tools == .yes: ("checkmark", .green, "Ready", t)
-        case .ok(let t): ("checkmark", .gray, t, s.model.isEmpty ? "Now choose a model." : "Now check the connection.")
+        case .failed(let t): ("exclamationmark", .orange, L("Something is not right", "Щось не так"), t)
+        case .ok(let t) where s.tools == .yes: ("checkmark", .green, L("Ready", "Готово"), t)
+        case .ok(let t): ("checkmark", .gray, t, s.model.isEmpty ? L("Now choose a model.", "Тепер виберіть модель.") : L("Now check the connection.", "Тепер перевірте з’єднання."))
         case .idle:
-            if let m = s.missing { ("arrow.up", .orange, "One more step", m.replacingOccurrences(of: " in Settings", with: "")) }
-            else if s.tools == .no { ("wrench.and.screwdriver.fill", .orange, "This model cannot use tools", "It can talk about your files but not work on them. Choose another one, for example a recent Qwen or Gemma.") }
-            else if s.tools == .yes { ("checkmark", .green, "Ready", "This model was checked and can use tools.") }
-            else { ("questionmark", .gray, "Not checked yet", "Try the model once to see that it answers and can use tools.") }
+            if let m = s.missing { ("arrow.up", .orange, L("One more step", "Ще один крок"), m.replacingOccurrences(of: L(" in Settings", " у налаштуваннях"), with: "")) }
+            else if s.tools == .no { ("wrench.and.screwdriver.fill", .orange, L("This model cannot use tools", "Ця модель не вміє користуватися інструментами"), L("It can talk about your files but not work on them. Choose another one, for example a recent Qwen or Gemma.", "Вона може говорити про ваші файли, але не працювати з ними. Виберіть іншу, наприклад нову Qwen або Gemma.")) }
+            else if s.tools == .yes { ("checkmark", .green, L("Ready", "Готово"), L("This model was checked and can use tools.", "Модель перевірено: вона вміє користуватися інструментами.")) }
+            else { ("questionmark", .gray, L("Not checked yet", "Ще не перевірено"), L("Try the model once to see that it answers and can use tools.", "Перевірте, чи модель відповідає й чи вміє користуватися інструментами.")) }
         }
         return HStack(spacing: 12) {
             ZStack {
@@ -260,7 +264,7 @@ struct SettingsView: View {
                 if !text.isEmpty { small(text).textSelection(.enabled) }
             }
             Spacer(minLength: 8)
-            Button("Check connection", action: runCheck).disabled(s.missing != nil || isRunning)
+            Button(L("Check connection", "Перевірити"), action: runCheck).disabled(s.missing != nil || isRunning)
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(color.opacity(0.10)))
@@ -271,7 +275,7 @@ struct SettingsView: View {
     /// An answer that comes after the connection was changed is dropped.
     private func loadModels() {
         let c = s.connection, provider = s.provider, address = s.address
-        check = .running("Asking for the list…")
+        check = .running(L("Asking for the list…", "Отримую список…"))
         Task {
             let r: Result<[ModelInfo], Error>
             do { r = .success(try await Models.list(c)) } catch { r = .failure(error) }
@@ -280,7 +284,7 @@ struct SettingsView: View {
             case .success(let l):
                 list = l
                 if s.model.isEmpty, l.count == 1 { s.model = l[0].id }
-                check = l.isEmpty ? .failed("The server has no models yet.") : .ok("\(l.count) model\(l.count == 1 ? "" : "s") available")
+                check = l.isEmpty ? .failed(L("The server has no models yet.", "На сервері ще немає моделей.")) : .ok(L("\(l.count) model\(l.count == 1 ? "" : "s") available", "Доступно моделей: \(l.count)"))
             case .failure(let e): check = .failed(e.localizedDescription)
             }
         }
@@ -288,7 +292,7 @@ struct SettingsView: View {
 
     private func runCheck() {
         let c = s.connection, what = s.current
-        check = .running("Trying the model…")
+        check = .running(L("Trying the model…", "Перевіряю модель…"))
         Task {
             let r: Result<Models.ToolSupport, Error>
             do { r = .success(try await Models.checkTools(c)) } catch { r = .failure(error) }
@@ -316,59 +320,60 @@ struct SettingsView: View {
     // MARK: General
 
     @ViewBuilder private var generalPage: some View {
-        heading("General", "How to call \(App.name), and how it talks to you.")
+        heading(L("General", "Загальні"), L("How to call \(App.name), and how it talks to you.", "Як викликати \(App.name) і якою мовою він говорить."))
         card {
-            row("Shortcut", "Takes the files selected in Finder") { ShortcutField(shortcut: $s.shortcut) }
-            if HotKey.shared.failed { warning("Another app already uses this shortcut. Choose a different one.") }
+            row(L("Shortcut", "Клавіатурне скорочення"), L("Takes the files selected in Finder", "Бере файли, вибрані у Finder")) { ShortcutField(shortcut: $s.shortcut) }
+            if HotKey.shared.failed { warning(L("Another app already uses this shortcut. Choose a different one.", "Це скорочення вже використовує інша програма. Виберіть інше.")) }
             line
-            row("Language of questions", "When the app needs your yes or no") {
+            row(L("Language", "Мова"), L("Of the windows, questions and messages", "Вікон, запитань і повідомлень")) {
                 Picker("", selection: $s.language) {
-                    Text("Same as this Mac").tag("")
+                    Text(L("Same as this Mac", "Як на цьому Mac")).tag("")
                     Divider()
-                    ForEach(Phrases.languages, id: \.code) { Text($0.name).tag($0.code) }
+                    Text(verbatim: "English").tag("en")
+                    Text(verbatim: "Українська").tag("uk")
                 }
                 .labelsHidden().fixedSize()
             }
             line
-            row("Open at login", "Waits quietly in the menu bar") {
+            row(L("Open at login", "Запускати разом із Mac"), L("Waits quietly in the menu bar", "Тихо чекає у смузі меню")) {
                 Toggle("", isOn: Binding(get: { atLogin }, set: setLogin)).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
             if let p = loginProblem { warning(p) }
         }
-        Text("Three ways to start").font(.system(size: 13, weight: .semibold)).padding(.top, 4).padding(.leading, 4)
+        Text(L("Three ways to start", "Три способи почати")).font(.system(size: 13, weight: .semibold)).padding(.top, 4).padding(.leading, 4)
         card {
-            point("contextualmenu.and.cursorarrow", .blue, "Right-click files in Finder", "Services → \(App.name)")
+            point("contextualmenu.and.cursorarrow", .blue, L("Right-click files in Finder", "Клацніть файли у Finder правою кнопкою"), L("Services → \(App.name)", "Служби → \(App.name)"))
             line
-            point("keyboard", Style.spectrum[1], "Press the shortcut", "With files selected. macOS asks once whether \(App.name) may see the selection in Finder.")
+            point("keyboard", Style.spectrum[1], L("Press the shortcut", "Натисніть клавіатурне скорочення"), L("With files selected. macOS asks once whether \(App.name) may see the selection in Finder.", "Коли файли вибрано. macOS один раз запитає, чи можна \(App.name) бачити вибране у Finder."))
             line
-            point("menubar.rectangle", .pink, "Click the star in the menu bar", "It takes the selected files too. Right-click it for settings.")
+            point("menubar.rectangle", .pink, L("Click the star in the menu bar", "Клацніть зірку у смузі меню"), L("It takes the selected files too. Right-click it for settings.", "Вона теж бере вибрані файли. Правою кнопкою відкриваються налаштування."))
         }
     }
 
     private func setLogin(_ on: Bool) {
         loginProblem = nil
         do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
-        catch { loginProblem = "macOS did not accept this: \(error.localizedDescription)" }
+        catch { loginProblem = L("macOS did not accept this: \(error.localizedDescription)", "macOS не прийняла це: \(error.localizedDescription)") }
         atLogin = SMAppService.mainApp.status == .enabled
-        if on, SMAppService.mainApp.status == .requiresApproval { loginProblem = "Allow \(App.name) in System Settings → General → Login Items." }
+        if on, SMAppService.mainApp.status == .requiresApproval { loginProblem = L("Allow \(App.name) in System Settings → General → Login Items.", "Дозвольте \(App.name) у системних параметрах: Загальні → Автозапуск і розширення.") }
     }
 
     // MARK: Safety
 
     @ViewBuilder private var safetyPage: some View {
-        heading("Safety", "These limits do not depend on the model behaving well.")
+        heading(L("Safety", "Безпека"), L("These limits do not depend on the model behaving well.", "Ці обмеження діють, навіть якщо модель помиляється."))
         card {
-            point("lock.fill", .blue, "Your files are locked", "The assistant can only add new files next to the ones you picked.")
+            point("lock.fill", .blue, L("Your files are locked", "Ваші файли замкнені"), L("The assistant can only add new files next to the ones you picked.", "Асистент може лише додавати нові файли поруч із вибраними."))
             line
-            point("hand.raised.fill", .orange, "It asks first", "To delete, replace, move or change something it needs your yes, and only for the files it names.")
+            point("hand.raised.fill", .orange, L("It asks first", "Спершу запитує"), L("To delete, replace, move or change something it needs your yes, and only for the files it names.", "Щоб щось видалити, замінити, перемістити або змінити, потрібна ваша згода, і лише для названих файлів."))
             line
-            point("trash.fill", .gray, "The earlier version is kept", "After a yes, what was there before goes to the Trash. The question says so when that is not possible.")
+            point("trash.fill", .gray, L("The earlier version is kept", "Попередня версія зберігається"), L("After a yes, what was there before goes to the Trash. The question says so when that is not possible.", "Після згоди те, що було раніше, потрапляє у Смітник. Якщо це неможливо, у запитанні так і буде сказано."))
             line
-            point("network.slash", .green, "No way out", "Commands have no internet and cannot reach your other apps unless you allow it. Passwords, keys and mail stay closed.")
+            point("network.slash", .green, L("No way out", "Без виходу назовні"), L("Commands have no internet and cannot reach your other apps unless you allow it. Passwords, keys and mail stay closed.", "Команди не мають інтернету й доступу до інших програм, доки ви не дозволите. Паролі, ключі та пошта закриті."))
         }
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            small("Installing software and changing Mac settings run without these limits after your yes. Keep backups of important files.")
+            small(L("Installing software and changing Mac settings run without these limits after your yes. Keep backups of important files.", "Після вашої згоди встановлення програм і зміна параметрів Mac виконуються без цих обмежень. Майте копії важливих файлів."))
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.orange.opacity(0.10)))
@@ -460,7 +465,7 @@ struct ModelPicker: View {
     var body: some View {
         let found = Self.matches(list, search)
         VStack(spacing: 0) {
-            TextField("", text: $search, prompt: Text("Search \(list.count) models")).textFieldStyle(.roundedBorder).focused($typing)
+            TextField("", text: $search, prompt: Text(L("Search \(list.count) models", "Пошук серед моделей: \(list.count)"))).textFieldStyle(.roundedBorder).focused($typing)
                 .onSubmit { if let m = found.first { pick(m.id) } }.padding(10)
             Divider()
             ScrollView {
@@ -471,7 +476,7 @@ struct ModelPicker: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 5).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
-                    if found.isEmpty { Text("No model with this name").font(.system(size: 12)).foregroundStyle(.secondary).padding(12) }
+                    if found.isEmpty { Text(L("No model with this name", "Немає моделі з такою назвою")).font(.system(size: 12)).foregroundStyle(.secondary).padding(12) }
                 }
             }
         }

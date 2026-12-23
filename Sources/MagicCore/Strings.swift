@@ -1,4 +1,22 @@
 import Foundation
+import os
+
+/// Every text of the app stands in the code in both languages side by side: L("Stop", "Зупинити").
+public func L(_ en: String, _ uk: String) -> String { AppLanguage.isUkrainian ? uk : en }
+
+public enum AppLanguage {
+    /// English until the app says otherwise, so tests give the same result on any Mac.
+    private static let ukrainian = OSAllocatedUnfairLock(initialState: false)
+    /// For tests, which run side by side and must not change each other's language.
+    @TaskLocal static var forced: String?
+
+    public static func use(_ code: String) { ukrainian.withLock { $0 = code == "uk" } }
+    public static var isUkrainian: Bool { forced.map { $0 == "uk" } ?? ukrainian.withLock { $0 } }
+
+    /// Ukrainian on a Mac set to Ukrainian, English on any other.
+    public static var system: String { of(Locale.preferredLanguages) }
+    static func of(_ preferred: [String]) -> String { (preferred.first ?? "").split { $0 == "-" || $0 == "_" }.first == "uk" ? "uk" : "en" }
+}
 
 /// The question card and progress words, in the language the user picked. The facts of a question
 /// are written here by the app, never by the model: which files, what happens to them, and
@@ -8,11 +26,6 @@ public struct Phrases: Sendable {
         ("en", "English"), ("uk", "Українська"), ("ru", "Русский"), ("pl", "Polski"),
         ("de", "Deutsch"), ("fr", "Français"), ("es", "Español"), ("it", "Italiano"),
     ]
-
-    public static var systemLanguage: String {
-        let first = String((Locale.preferredLanguages.first ?? "en").prefix { $0 != "-" && $0 != "_" })
-        return languages.contains { $0.code == first } ? first : "en"
-    }
 
     let code: String
     private let column: Int
@@ -66,7 +79,7 @@ public struct Phrases: Sendable {
         .allowed: ["You allowed it", "Ви дозволили", "Вы разрешили", "Zezwolono", "Erlaubt", "Autorisé", "Permitido", "Consentito"],
         .declined: ["You declined", "Ви відмовили", "Вы отказали", "Odrzucono", "Abgelehnt", "Refusé", "Rechazado", "Rifiutato"],
         .more: ["and %d more", "і ще %d", "и ещё %d", "i jeszcze %d", "und %d weitere", "et %d de plus", "y %d más", "e altri %d"],
-        .trash: ["The earlier version will be in the Trash.", "Попередня версія буде в Кошику.", "Прежняя версия будет в Корзине.", "Poprzednia wersja trafi do Kosza.", "Die frühere Version liegt danach im Papierkorb.", "La version précédente sera dans la corbeille.", "La versión anterior quedará en la papelera.", "La versione precedente sarà nel Cestino."],
+        .trash: ["The earlier version will be in the Trash.", "Попередня версія буде у Смітнику.", "Прежняя версия будет в Корзине.", "Poprzednia wersja trafi do Kosza.", "Die frühere Version liegt danach im Papierkorb.", "La version précédente sera dans la corbeille.", "La versión anterior quedará en la papelera.", "La versione precedente sarà nel Cestino."],
         .noUndo: ["This cannot be undone.", "Це не можна скасувати.", "Отменить это будет нельзя.", "Tego nie da się cofnąć.", "Das lässt sich nicht rückgängig machen.", "Cette action est irréversible.", "Esto no se puede deshacer.", "Non si può annullare."],
         .partial: ["The app cannot promise that this can be undone.", "Програма не може обіцяти, що це вдасться скасувати.", "Приложение не может обещать, что это удастся отменить.", "Aplikacja nie gwarantuje, że da się to cofnąć.", "Die App kann nicht versprechen, dass sich das rückgängig machen lässt.", "L'app ne peut pas garantir que ce soit réversible.", "La app no puede asegurar que se pueda deshacer.", "L'app non può garantire che si possa annullare."],
         .contained: ["It can only add new files; what you already have stays closed to it.", "Це може лише додати нові файли; наявні залишаться закритими.", "Это может только добавить новые файлы, существующие останутся закрытыми.", "Może tylko dodać nowe pliki; istniejące pozostaną zamknięte.", "Es kann nur neue Dateien anlegen; Vorhandenes bleibt gesperrt.", "Cela peut seulement ajouter des fichiers ; les vôtres restent verrouillés.", "Solo puede añadir archivos nuevos; los que ya tienes quedan cerrados.", "Può solo aggiungere file nuovi; quelli esistenti restano chiusi."],
@@ -106,8 +119,8 @@ public struct Phrases: Sendable {
                        ["Save outside the chosen folder.", "Зберегти поза вибраною папкою.", "Сохранить вне выбранной папки.", "Zapisać poza wybranym folderem.", "Außerhalb des gewählten Ordners speichern.", "Enregistrer hors du dossier choisi.", "Guardar fuera de la carpeta elegida.", "Salvare fuori dalla cartella scelta."]),
         .readOutside: (["Read something you did not pick: %@.", "Прочитати те, чого ви не вибирали: %@.", "Прочитать то, что вы не выбирали: %@.", "Odczytać coś, czego nie wybrano: %@.", "Etwas lesen, das Sie nicht gewählt haben: %@.", "Lire un élément que vous n'avez pas choisi : %@.", "Leer algo que no elegiste: %@.", "Leggere qualcosa che non hai scelto: %@."],
                        ["Read files you did not pick.", "Прочитати файли, яких ви не вибирали.", "Прочитать файлы, которые вы не выбирали.", "Odczytać pliki, których nie wybrano.", "Dateien lesen, die Sie nicht gewählt haben.", "Lire des fichiers que vous n'avez pas choisis.", "Leer archivos que no elegiste.", "Leggere file che non hai scelto."]),
-        .internet: (["Connect to the internet: %@. Your files could be sent there.", "Під'єднатися до інтернету: %@. Туди можуть потрапити ваші файли.", "Подключиться к интернету: %@. Туда могут попасть ваши файлы.", "Połączyć się z internetem: %@. Mogą tam trafić twoje pliki.", "Mit dem Internet verbinden: %@. Ihre Dateien könnten dorthin gelangen.", "Se connecter à Internet : %@. Vos fichiers pourraient y être envoyés.", "Conectarse a internet: %@. Tus archivos podrían enviarse allí.", "Collegarsi a internet: %@. I tuoi file potrebbero finirci."],
-                    ["Connect to the internet. Your files could be sent there.", "Під'єднатися до інтернету. Туди можуть потрапити ваші файли.", "Подключиться к интернету. Туда могут попасть ваши файлы.", "Połączyć się z internetem. Mogą tam trafić twoje pliki.", "Mit dem Internet verbinden. Ihre Dateien könnten dorthin gelangen.", "Se connecter à Internet. Vos fichiers pourraient y être envoyés.", "Conectarse a internet. Tus archivos podrían enviarse allí.", "Collegarsi a internet. I tuoi file potrebbero finirci."]),
+        .internet: (["Connect to the internet: %@. Your files could be sent there.", "Під’єднатися до інтернету: %@. Туди можуть потрапити ваші файли.", "Подключиться к интернету: %@. Туда могут попасть ваши файлы.", "Połączyć się z internetem: %@. Mogą tam trafić twoje pliki.", "Mit dem Internet verbinden: %@. Ihre Dateien könnten dorthin gelangen.", "Se connecter à Internet : %@. Vos fichiers pourraient y être envoyés.", "Conectarse a internet: %@. Tus archivos podrían enviarse allí.", "Collegarsi a internet: %@. I tuoi file potrebbero finirci."],
+                    ["Connect to the internet. Your files could be sent there.", "Під’єднатися до інтернету. Туди можуть потрапити ваші файли.", "Подключиться к интернету. Туда могут попасть ваши файлы.", "Połączyć się z internetem. Mogą tam trafić twoje pliki.", "Mit dem Internet verbinden. Ihre Dateien könnten dorthin gelangen.", "Se connecter à Internet. Vos fichiers pourraient y être envoyés.", "Conectarse a internet. Tus archivos podrían enviarse allí.", "Collegarsi a internet. I tuoi file potrebbero finirci."]),
         .program: (["Run %@, which the app cannot check in advance.", "Запустити %@: програма не може перевірити це заздалегідь.", "Запустить %@: приложение не может проверить это заранее.", "Uruchomić %@, czego aplikacja nie może sprawdzić z góry.", "%@ ausführen; die App kann das nicht vorab prüfen.", "Lancer %@, que l'app ne peut pas vérifier à l'avance.", "Ejecutar %@, que la app no puede comprobar antes.", "Eseguire %@, che l'app non può controllare prima."],
                    ["Run something the app cannot check in advance.", "Запустити те, що програма не може перевірити заздалегідь.", "Запустить то, что приложение не может проверить заранее.", "Uruchomić coś, czego aplikacja nie może sprawdzić z góry.", "Etwas ausführen, das die App nicht vorab prüfen kann.", "Lancer quelque chose que l'app ne peut pas vérifier à l'avance.", "Ejecutar algo que la app no puede comprobar antes.", "Eseguire qualcosa che l'app non può controllare prima."]),
         .install: (["Install or change software on this Mac: %@.", "Встановити або змінити програми на цьому Mac: %@.", "Установить или изменить программы на этом Mac: %@.", "Zainstalować lub zmienić oprogramowanie na tym Macu: %@.", "Software auf diesem Mac installieren oder ändern: %@.", "Installer ou modifier un logiciel sur ce Mac : %@.", "Instalar o cambiar software en este Mac: %@.", "Installare o modificare software su questo Mac: %@."],

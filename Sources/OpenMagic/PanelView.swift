@@ -313,20 +313,20 @@ struct MagicPanelView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .help(controller.cloud
-                          ? "This model runs on another computer: your request, file names and what the assistant reads go there."
-                          : "This model runs on this Mac: nothing leaves it.")
+                          ? L("This model runs on another computer: your request, file names and what the assistant reads go there.", "Ця модель працює на іншому комп’ютері: туди надсилаються ваш запит, назви файлів і те, що читає асистент.")
+                          : L("This model runs on this Mac: nothing leaves it.", "Ця модель працює на цьому Mac: нічого не виходить за його межі."))
                 }
             }
             Spacer(minLength: 8)
             Button { controller.showingHistory.toggle() } label: { Image(systemName: "clock.arrow.circlepath") }
                 .buttonStyle(CircleButtonStyle(active: controller.showingHistory))
-                .help("History")
+                .help(L("History", "Історія"))
             Button { SettingsWindow.show() } label: { Image(systemName: "gearshape") }
                 .buttonStyle(CircleButtonStyle())
-                .help("Settings")
+                .help(L("Settings", "Налаштування"))
             Button { controller.closePanel() } label: { Image(systemName: "xmark") }
                 .buttonStyle(CircleButtonStyle())
-                .help("Close (Esc)")
+                .help(L("Close (Esc)", "Закрити (Esc)"))
         }
         .background(DragArea())
     }
@@ -341,7 +341,7 @@ struct MagicPanelView: View {
                 Text(n.text).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     Button(n.button) { controller.act(on: n) }.buttonStyle(CapsuleButtonStyle())
-                    if n.canDismiss { Button("Not now") { controller.notice = nil }.buttonStyle(CapsuleButtonStyle(foreground: .secondary)) }
+                    if n.canDismiss { Button(L("Not now", "Не зараз")) { controller.notice = nil }.buttonStyle(CapsuleButtonStyle(foreground: .secondary)) }
                 }
             }
             Spacer(minLength: 0)
@@ -362,7 +362,7 @@ struct MagicPanelView: View {
                             .frame(maxWidth: 170, alignment: .leading)
                         if controller.entries.isEmpty {
                             Button { controller.files.removeAll { $0 == url } } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
-                                .buttonStyle(.plain).foregroundStyle(.tertiary).help("Leave this one out")
+                                .buttonStyle(.plain).foregroundStyle(.tertiary).help(L("Leave this one out", "Прибрати цей файл"))
                         }
                     }
                     .font(.system(size: 11.5, weight: .medium))
@@ -541,7 +541,7 @@ struct MagicPanelView: View {
                 .foregroundStyle(t.ok ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
                 .frame(width: 14)
             Text(stepTitle(t)).font(.system(size: 11, weight: .medium, design: .monospaced)).lineLimit(1)
-            Text(t.summary).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+            Text(stepSummary(t.summary)).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
             Spacer(minLength: 0)
         }
         .help(t.detail)
@@ -596,7 +596,7 @@ struct MagicPanelView: View {
     /// What came out: the files themselves, so nobody has to look for them.
     private func madeCard(_ id: UUID, _ all: [Agent.Made]) -> some View {
         let ph = controller.phrases
-        func mb(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+        func mb(_ n: Int64) -> String { n.formatted(.byteCount(style: .file).locale(Locale(identifier: L("en", "uk")))) }
         return VStack(alignment: .leading, spacing: 9) {
             ForEach(Array(all.prefix(4).enumerated()), id: \.offset) { _, m in
                 HStack(spacing: 10) {
@@ -642,14 +642,25 @@ struct MagicPanelView: View {
         }
     }
 
+    private func stepSummary(_ s: String) -> String {
+        guard AppLanguage.isUkrainian else { return s }
+        let words = ["opened": "відкрито", "read": "прочитано", "saved": "збережено", "done": "виконано", "declined": "відхилено", "failed": "не вдалося", "not found": "не знайдено",
+                     "not available": "недоступно", "not readable": "не читається", "not a folder": "це не папка", "not a text file": "це не текстовий файл",
+                     "could not write": "не вдалося записати", "could not install": "не вдалося встановити", "no copy could be made": "не вдалося зробити копію"]
+        if let w = words[s] { return w }
+        let p = s.split(separator: " "), units = ["lines": "рядків", "line": "рядків", "pages": "сторінок", "items": "об’єктів"]
+        if p.count == 2, Int(p[0]) != nil, let u = units[String(p[1])] { return "\(u): \(p[0])" }
+        return s
+    }
+
     private func stepTitle(_ t: Agent.Step) -> String {
         let name = (t.detail as NSString).lastPathComponent
         switch t.tool {
         case "run_command": return String(t.detail.prefix { $0 != "\n" }.prefix(60))
-        case "read_file": return "read " + name
-        case "write_file": return "wrote " + name
-        case "list_folder": return "looked into " + name
-        case "open_skill": return "recipes: " + t.detail
+        case "read_file": return L("read ", "прочитано ") + name
+        case "write_file": return L("wrote ", "записано ") + name
+        case "list_folder": return L("looked into ", "переглянуто ") + name
+        case "open_skill": return L("recipes: ", "рецепти: ") + t.detail
         default: return t.tool
         }
     }
@@ -754,13 +765,13 @@ struct MagicPanelView: View {
                 .foregroundStyle(saved ? Color.yellow : Color.secondary)
                 .disabled(trimmedInput.isEmpty)
                 .opacity(trimmedInput.isEmpty ? 0.4 : 1)
-                .help(saved ? "Remove from quick commands" : "Save as a quick command")
+                .help(saved ? L("Remove from quick commands", "Вилучити зі швидких команд") : L("Save as a quick command", "Зберегти як швидку команду"))
                 Spacer()
                 Button { controller.send() } label: { Image(systemName: "arrow.up") }
                     .buttonStyle(SendButtonStyle(enabled: !trimmedInput.isEmpty))
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(trimmedInput.isEmpty)
-                    .help("Send (Return)")
+                    .help(L("Send (Return)", "Надіслати (Return)"))
             }
             .padding(.horizontal, 8).padding(.bottom, 8)
         }
@@ -769,15 +780,15 @@ struct MagicPanelView: View {
     }
 
     private var placeholder: String {
-        if !controller.entries.isEmpty { return "Reply or ask for more…" }
-        if controller.files.isEmpty { return "What should I do?" }
-        return controller.files.count == 1 ? "What should I do with this?" : "What should I do with these \(controller.files.count)?"
+        if !controller.entries.isEmpty { return L("Reply or ask for more…", "Відповісти або попросити ще…") }
+        if controller.files.isEmpty { return L("What should I do?", "Що зробити?") }
+        return controller.files.count == 1 ? L("What should I do with this?", "Що з цим зробити?") : L("What should I do with these \(controller.files.count)?", "Що зробити з цими файлами (\(controller.files.count))?")
     }
 
     private var savedPrompts: some View {
         Group {
             if library.prompts.isEmpty {
-                Label("Star a command to keep it here for one click next time.", systemImage: "star")
+                Label(L("Star a command to keep it here for one click next time.", "Позначте команду зіркою, щоб наступного разу викликати її одним клацанням."), systemImage: "star")
                     .font(.system(size: 11)).foregroundStyle(.tertiary)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -792,10 +803,10 @@ struct MagicPanelView: View {
                             .buttonStyle(ChipStyle())
                             .help(p.text)
                             .contextMenu {
-                                Button("Send now") { controller.input = p.text; controller.send() }
-                                Button("Move to front") { library.movePromptToFront(p.id) }
+                                Button(L("Send now", "Надіслати зараз")) { controller.input = p.text; controller.send() }
+                                Button(L("Move to front", "Перемістити на початок")) { library.movePromptToFront(p.id) }
                                 Divider()
-                                Button("Remove", role: .destructive) { library.deletePrompt(p.id) }
+                                Button(L("Remove", "Вилучити"), role: .destructive) { library.deletePrompt(p.id) }
                             }
                         }
                     }
@@ -810,19 +821,19 @@ struct MagicPanelView: View {
     private var footer: some View {
         HStack(spacing: 8) {
             if controller.phase == .running {
-                Text("You can close this. It comes back with a question or the result.")
+                Text(L("You can close this. It comes back with a question or the result.", "Вікно можна закрити: воно повернеться із запитанням або результатом."))
                     .font(.system(size: 11)).foregroundStyle(.tertiary)
                 Spacer()
-                Button("Stop") { controller.stop() }
+                Button(L("Stop", "Зупинити")) { controller.stop() }
                     .buttonStyle(CapsuleButtonStyle(foreground: .red))
             } else {
-                Label(controller.entries.isEmpty ? "Your files stay as they are unless you say yes"
-                                                 : "Answer, ask for more, or start over",
+                Label(controller.entries.isEmpty ? L("Your files stay as they are unless you say yes", "Без вашої згоди файли не зміняться")
+                                                 : L("Answer, ask for more, or start over", "Відповідайте, просіть ще або почніть спочатку"),
                       systemImage: "lock.shield")
                     .font(.system(size: 11)).foregroundStyle(.tertiary)
                 Spacer()
                 if !controller.entries.isEmpty {
-                    Button { controller.reset() } label: { Label("New task", systemImage: "plus") }
+                    Button { controller.reset() } label: { Label(L("New task", "Нове завдання"), systemImage: "plus") }
                         .buttonStyle(CapsuleButtonStyle())
                 }
             }
@@ -834,18 +845,18 @@ struct MagicPanelView: View {
     private var historyList: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("History").font(.system(size: 13, weight: .semibold))
+                Text(L("History", "Історія")).font(.system(size: 13, weight: .semibold))
                 Text("\(library.history.count)").font(.system(size: 11)).foregroundStyle(.tertiary)
                 Spacer()
                 if !library.history.isEmpty {
-                    Button("Clear") { library.clearHistory() }
+                    Button(L("Clear", "Очистити")) { library.clearHistory() }
                         .buttonStyle(CapsuleButtonStyle(foreground: .secondary))
                 }
             }
             if library.history.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "clock").font(.system(size: 22)).foregroundStyle(.tertiary)
-                    Text("Your tasks show up here.").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(L("Your tasks show up here.", "Тут з’являться ваші завдання.")).font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else {
@@ -919,13 +930,13 @@ private struct HistoryRow: View {
                 HStack(spacing: 5) {
                     Image(systemName: item.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                         .foregroundStyle(item.ok ? Color.green.opacity(0.8) : Color.orange)
-                    Text(item.date, format: .relative(presentation: .named).locale(Locale(identifier: "en")))
+                    Text(item.date, format: .relative(presentation: .named).locale(Locale(identifier: L("en", "uk"))))
                     if !item.files.isEmpty {
                         Text("·")
                         Text(filesLabel).lineLimit(1).truncationMode(.middle)
                     }
                     if item.commands.count > 1 {
-                        Text("· \(item.commands.count) messages")
+                        Text(L("· \(item.commands.count) messages", "· повідомлень: \(item.commands.count)"))
                     }
                 }
                 .font(.system(size: 10.5)).foregroundStyle(.tertiary)
@@ -935,10 +946,10 @@ private struct HistoryRow: View {
                 Button(action: save) { Image(systemName: saved ? "star.fill" : "star") }
                     .buttonStyle(CircleButtonStyle(size: 24, active: saved))
                     .foregroundStyle(saved ? Color.yellow : Color.secondary)
-                    .help(saved ? "Remove from quick commands" : "Save as a quick command")
+                    .help(saved ? L("Remove from quick commands", "Вилучити зі швидких команд") : L("Save as a quick command", "Зберегти як швидку команду"))
                 Button(action: use) { Image(systemName: "arrow.uturn.left") }
                     .buttonStyle(CircleButtonStyle(size: 24))
-                    .help("Use this command again")
+                    .help(L("Use this command again", "Використати команду знову"))
             }
             .opacity(hover || saved ? 1 : 0)
         }
@@ -949,15 +960,15 @@ private struct HistoryRow: View {
         .onTapGesture(perform: use)
         .help(item.reply)
         .contextMenu {
-            Button("Use again", action: use)
-            Button(saved ? "Remove from quick commands" : "Save as a quick command", action: save)
+            Button(L("Use again", "Використати знову"), action: use)
+            Button(saved ? L("Remove from quick commands", "Вилучити зі швидких команд") : L("Save as a quick command", "Зберегти як швидку команду"), action: save)
             if let f = item.files.first {
-                Button("Show in Finder") {
+                Button(L("Show in Finder", "Показати у Finder")) {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f)])
                 }
             }
             Divider()
-            Button("Delete", role: .destructive, action: delete)
+            Button(L("Delete", "Видалити"), role: .destructive, action: delete)
         }
     }
 

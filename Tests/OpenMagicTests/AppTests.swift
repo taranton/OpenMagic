@@ -34,6 +34,7 @@ final class Rig {
         for u in [files, trash, root.appendingPathComponent("app")] { try! FileManager.default.createDirectory(at: u, withIntermediateDirectories: true) }
         try! "original".write(to: files.appendingPathComponent("a.txt"), atomically: false, encoding: .utf8)
         _ = Self.trashInstalled
+        AppLanguage.use("en")       // whatever this Mac speaks
         suite = "OpenMagicTests.\(id)"
         settings = AppSettings(defaults: UserDefaults(suiteName: suite)!, keys: keys.store)
         settings.address = address; settings.model = model; settings.language = "en"
@@ -185,6 +186,18 @@ final class Rig {
         #expect(again.model == "big" && again.tools == .yes && again.languageCode == "uk" && again.thinking && again.shortcut == nil)
         again.model = "other"
         #expect(again.tools == nil)       // what was found out about one model says nothing about another
+    }
+
+    @Test func languageOfTheApp() {
+        let r = Rig(), l = r.controller.library
+        r.settings.language = ""
+        #expect(r.settings.languageCode == AppLanguage.system)
+        // An earlier version offered more languages for the questions.
+        UserDefaults(suiteName: r.suite)!.set("de", forKey: "language")
+        #expect(AppSettings(defaults: UserDefaults(suiteName: r.suite)!, keys: r.keys.store).language == "")
+        // The examples follow the language, a list of one's own stays.
+        l.toggleSaved("Mine"); l.languageChanged()
+        #expect(l.isSaved("mine"))
     }
 
     @Test func historyAndSavedCommands() {

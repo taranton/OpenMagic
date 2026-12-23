@@ -1,4 +1,5 @@
 import AppKit
+import MagicCore
 
 /// The files selected in Finder, asked from Finder itself. macOS shows its own question the
 /// first time ("… wants access to control Finder").
@@ -26,7 +27,7 @@ enum FinderSelection {
 final class ServicesProvider: NSObject {
     @MainActor @objc func openPanel(_ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>) {
         let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        guard !urls.isEmpty else { error.pointee = "No files in the selection."; return }
+        guard !urls.isEmpty else { error.pointee = L("No files in the selection.", "Не вибрано жодного файлу.") as NSString; return }
         let source = Focus.lastOther
         Controller.shared.open(files: urls)
         Task { @MainActor in

@@ -105,16 +105,16 @@ public actor Agent {
     /// the Trash, and runs in the same sandbox. Returns what went wrong, or nil.
     public func replace(_ original: URL, with result: URL) async -> String? {
         let from = result.path, to = original.path
-        guard items.contains(original), Paths.kind(from) != nil, Paths.kind(to) != nil else { return "The file is no longer there." }
+        guard items.contains(original), Paths.kind(from) != nil, Paths.kind(to) != nil else { return L("The file is no longer there.", "Файлу там уже немає.") }
         let reasons = [Risk.Reason(.overwrite, "replaces \(Risk.names([to]))", targets: [to]), Risk.Reason(.move, "moves \(Risk.names([from]))", targets: [from])]
         let access = Access(reasons: reasons, scope: scope)
         // The button can be pressed again after a no.
-        guard await approve(reasons, access: access, details: "\(from) → \(to)", again: true) else { return "The original was not replaced." }
-        guard let backup = saved(access) else { return Self.noCopy }
+        guard await approve(reasons, access: access, details: "\(from) → \(to)", again: true) else { return L("The original was not replaced.", "Оригінал не замінено.") }
+        guard let backup = saved(access) else { return L("The original was not replaced: no copy of it could be kept.", "Оригінал не замінено: не вдалося зберегти його копію.") }
         let r = await Shell.run(["/bin/mv", "-f", from, to], profile: Sandbox.profile(scope: scope, access: access, mentioned: [from, to]),
                                 cwd: "/", environment: environment(), timeout: 120)
         report(backup.finish())
-        guard r.ok else { return "The original could not be replaced: \(r.output)" }
+        guard r.ok else { return L("The original could not be replaced: \(r.output)", "Не вдалося замінити оригінал: \(r.output)") }
         aside = "(Meanwhile the user replaced the original \(jsonString([to])) with your result \(jsonString([from])); the result now has the original's name.)\n\n"
         return nil
     }
@@ -158,14 +158,14 @@ public actor Agent {
                     results.append(ToolResult(call: call, text: forModel, failed: !step.ok))
                     results += turn.calls.dropFirst(results.count).map { ToolResult(call: $0, text: "Not run.", failed: true) }
                     await chat.add(results: results)
-                    return Outcome(reply: earlier, problem: "Stopped: the model kept repeating the same step. Try saying it differently, or choose a stronger model.")
+                    return Outcome(reply: earlier, problem: L("Stopped: the model kept repeating the same step. Try saying it differently, or choose a stronger model.", "Зупинено: модель повторювала той самий крок. Спробуйте сказати інакше або виберіть сильнішу модель."))
                 }
                 let hint = repeats == 0 ? "" : "\n[You already ran exactly this and got the same result. Do NOT run it again: take a different step, or finish and tell the user what happened.]"
                 results.append(ToolResult(call: call, text: forModel + hint, failed: !step.ok))
             }
             await chat.add(results: results)
         }
-        return Outcome(reply: earlier, problem: "Stopped after \(maxSteps) steps without finishing.")
+        return Outcome(reply: earlier, problem: L("Stopped after \(maxSteps) steps without finishing.", "Зупинено після \(maxSteps) кроків, завдання не завершено."))
     }
 
     private func firstMessage(_ text: String) -> String {

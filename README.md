@@ -11,6 +11,9 @@ Right-click files in Finder, say what you want in your own words, and an AI assi
 
 ![A video on its way under 100 MB, and the result](docs/task.png)
 
+The app speaks English and Ukrainian: Ukrainian on a Mac set to Ukrainian, English on any other, or as you choose in
+Settings → General. You can write your request in any language the model knows.
+
 Status: early version. Keep backups of important files.
 
 ## Install

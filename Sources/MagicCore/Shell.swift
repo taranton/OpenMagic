@@ -147,8 +147,9 @@ public enum Shell {
         for _ in 0..<5 {
             var pids = [pid_t](repeating: 0, count: 8192)
             let n = proc_listpids(UInt32(PROC_UID_ONLY), getuid(), &pids, Int32(pids.count * MemoryLayout<pid_t>.size)) / Int32(MemoryLayout<pid_t>.size)
-            // Programs without a sandbox may look up anything, so a second name tells them apart.
-            let ours = pids.prefix(Int(max(0, n))).filter { $0 > 1 && $0 != getpid() && magic_may_look_up($0, mark) == 1 && magic_may_look_up($0, mark + "-other") == 0 }
+            // Programs without a sandbox may look up anything, so a second name tells them apart. It is asked
+            // first: a program that enters its own sandbox between the two answers must not look like ours.
+            let ours = pids.prefix(Int(max(0, n))).filter { $0 > 1 && $0 != getpid() && magic_may_look_up($0, mark + "-other") == 0 && magic_may_look_up($0, mark) == 1 }
             if ours.isEmpty { return }
             for p in ours { kill(p, SIGKILL) }
             usleep(20_000)

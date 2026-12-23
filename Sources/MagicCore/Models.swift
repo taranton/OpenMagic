@@ -90,13 +90,13 @@ public enum ModelError: LocalizedError, Sendable {
         case .http(let code, let body):
             let detail = body.isEmpty ? "" : " (\(body))"
             switch code {
-            case 401: return "The key was not accepted. Check it in Settings.\(detail)"
-            case 403: return "Access denied for this account or model.\(detail)"
-            case 404: return "Nothing found at this address, or the model name is wrong.\(detail)"
-            case 413: return "The task is too long for this model.\(detail)"
-            case 429: return "The limit of your account is reached. Try again later.\(detail)"
-            case 500...: return "The model's server has a problem (\(code)). Try again later.\(detail)"
-            default: return "The model's server refused the request (\(code))\(detail)."
+            case 401: return L("The key was not accepted. Check it in Settings.\(detail)", "Ключ не прийнято. Перевірте його в налаштуваннях.\(detail)")
+            case 403: return L("Access denied for this account or model.\(detail)", "Немає доступу для цього облікового запису або моделі.\(detail)")
+            case 404: return L("Nothing found at this address, or the model name is wrong.\(detail)", "За цією адресою нічого немає або назва моделі неправильна.\(detail)")
+            case 413: return L("The task is too long for this model.\(detail)", "Завдання задовге для цієї моделі.\(detail)")
+            case 429: return L("The limit of your account is reached. Try again later.\(detail)", "Ліміт вашого облікового запису вичерпано. Спробуйте пізніше.\(detail)")
+            case 500...: return L("The model's server has a problem (\(code)). Try again later.\(detail)", "На сервері моделі збій (\(code)). Спробуйте пізніше.\(detail)")
+            default: return L("The model's server refused the request (\(code))\(detail).", "Сервер моделі відхилив запит (\(code))\(detail).")
             }
         }
     }
@@ -185,7 +185,7 @@ enum HTTP {
     }()
 
     static func request(_ c: Connection, _ method: String, _ tail: String, body: [String: Any]?, headers: [String: String] = [:]) async throws -> URLRequest {
-        guard let url = URL(string: c.base + tail), url.host != nil else { throw ModelError.message("The server address is not valid. Check it in Settings.") }
+        guard let url = URL(string: c.base + tail), url.host != nil else { throw ModelError.message(L("The server address is not valid. Check it in Settings.", "Адреса сервера неправильна. Перевірте її в налаштуваннях.")) }
         var r = URLRequest(url: url)
         r.httpMethod = method
         if method == "GET" { r.timeoutInterval = 20 }
@@ -216,9 +216,9 @@ enum HTTP {
         let host = r.url?.host ?? "the server"
         switch e.code {
         case .cannotConnectToHost, .cannotFindHost, .timedOut, .networkConnectionLost:
-            return ModelError.message("No answer from \(host). Is the server running, and is the address right?")
-        case .notConnectedToInternet: return ModelError.message("There is no internet connection.")
-        default: return ModelError.message("Could not reach \(host): \(e.localizedDescription)")
+            return ModelError.message(L("No answer from \(host). Is the server running, and is the address right?", "\(host) не відповідає. Чи запущено сервер і чи правильна адреса?"))
+        case .notConnectedToInternet: return ModelError.message(L("There is no internet connection.", "Немає з’єднання з інтернетом."))
+        default: return ModelError.message(L("Could not reach \(host): \(e.localizedDescription)", "Не вдалося зв’язатися з \(host): \(e.localizedDescription)"))
         }
     }
 
@@ -230,7 +230,7 @@ enum HTTP {
                 let any = try? JSONSerialization.jsonObject(with: d)
                 if let o = any as? [String: Any] { return o }
                 if let a = any as? [Any] { return ["array": a] }
-                throw ModelError.message("The server's answer could not be read. Is this an OpenAI-compatible address?")
+                throw ModelError.message(L("The server's answer could not be read. Is this an OpenAI-compatible address?", "Не вдалося прочитати відповідь сервера. Чи сумісна ця адреса з OpenAI?"))
             }
             // Overload passes by itself.
             if [429, 500, 502, 503, 529].contains(resp.statusCode), attempt < 2, method == "POST", !errorText(d).lowercased().contains("quota") {
@@ -295,7 +295,7 @@ actor ChatConversation: Conversation {
             return try await next()
         }
         guard let choice = (json["choices"] as? [[String: Any]])?.first, var message = choice["message"] as? [String: Any] else {
-            throw ModelError.message("The server's answer could not be read. Is this an OpenAI-compatible address?")
+            throw ModelError.message(L("The server's answer could not be read. Is this an OpenAI-compatible address?", "Не вдалося прочитати відповідь сервера. Чи сумісна ця адреса з OpenAI?"))
         }
         var text = Self.withoutThinking(message["content"] as? String ?? "")
         var calls: [ToolCall] = []
@@ -318,7 +318,7 @@ actor ChatConversation: Conversation {
         }
         // A call that was cut off never runs; left in the conversation it would wait for a result.
         let stop = choice["finish_reason"] as? String
-        let problem = stop == "length" ? "The answer was cut off: the model ran out of room." : stop == "content_filter" ? "The provider's filter stopped the answer." : nil
+        let problem = stop == "length" ? L("The answer was cut off: the model ran out of room.", "Відповідь обірвалася: моделі забракло місця.") : stop == "content_filter" ? L("The provider's filter stopped the answer.", "Фільтр сервісу зупинив відповідь.") : nil
         if problem != nil {
             calls = []
             message["tool_calls"] = nil
@@ -402,8 +402,8 @@ actor AnthropicConversation: Conversation {
         let stop = json["stop_reason"] as? String ?? ""
         let text = content.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined(separator: "\n")
         switch stop {
-        case "refusal": return Turn(text: text, calls: [], problem: "The model declined this request.")
-        case "schema_enforcement_failed": return Turn(text: "", calls: [], problem: "The model's answer was not usable. Try again.")
+        case "refusal": return Turn(text: text, calls: [], problem: L("The model declined this request.", "Модель відмовилася виконувати цей запит."))
+        case "schema_enforcement_failed": return Turn(text: "", calls: [], problem: L("The model's answer was not usable. Try again.", "Відповідь моделі непридатна. Спробуйте ще раз."))
         default: break
         }
         let whole = stop == "tool_use" || stop == "pause_turn" ? content : content.filter { $0["type"] as? String != "tool_use" }
@@ -413,7 +413,7 @@ actor AnthropicConversation: Conversation {
             ToolCall(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", arguments: jsonString($0["input"] ?? [String: Any]()))
         } : []
         return Turn(text: text.trimmingCharacters(in: .whitespacesAndNewlines), calls: calls,
-                    problem: stop == "max_tokens" || stop == "model_context_window_exceeded" ? "The answer was cut off: the model ran out of room." : nil)
+                    problem: stop == "max_tokens" || stop == "model_context_window_exceeded" ? L("The answer was cut off: the model ran out of room.", "Відповідь обірвалася: моделі забракло місця.") : nil)
     }
 }
 
@@ -466,7 +466,7 @@ actor ResponsesConversation: Conversation {
             back["status"] = nil
             input.append(back)
         }
-        return Turn(text: text.trimmingCharacters(in: .whitespacesAndNewlines), calls: calls, problem: refusal && calls.isEmpty && text.isEmpty ? "The model declined this request." : nil)
+        return Turn(text: text.trimmingCharacters(in: .whitespacesAndNewlines), calls: calls, problem: refusal && calls.isEmpty && text.isEmpty ? L("The model declined this request.", "Модель відмовилася виконувати цей запит.") : nil)
     }
 
     /// The answer counts only when `response.completed` arrives.
@@ -480,9 +480,9 @@ actor ResponsesConversation: Conversation {
                 for try await b in bytes { d.append(b); if d.count > 20_000 { break } }
                 let error = (jsonObject(String(decoding: d, as: UTF8.self))?["error"] as? [String: Any])?["code"] as? String ?? ""
                 if error == "subscription_sharing_usage_limit_exceeded" {
-                    throw ModelError.message("The limit of your ChatGPT plan is reached. See chatgpt.com/settings/usage.")
+                    throw ModelError.message(L("The limit of your ChatGPT plan is reached. See chatgpt.com/settings/usage.", "Ліміт вашої підписки ChatGPT вичерпано. Дивіться chatgpt.com/settings/usage."))
                 }
-                if error == "user_not_eligible" { throw ModelError.message("This ChatGPT account cannot be used in other apps. Use a key instead.") }
+                if error == "user_not_eligible" { throw ModelError.message(L("This ChatGPT account cannot be used in other apps. Use a key instead.", "Цей обліковий запис ChatGPT не можна використовувати в інших програмах. Скористайтеся ключем.")) }
                 throw ModelError.http(code, HTTP.errorText(d))
             }
             var items: [[String: Any]] = []
@@ -494,14 +494,14 @@ actor ResponsesConversation: Conversation {
                     var done = e["response"] as? [String: Any] ?? [:]
                     if (done["output"] as? [Any] ?? []).isEmpty { done["output"] = items }
                     return done
-                case "response.incomplete": throw ModelError.message("The answer was cut off: the model ran out of room.")
+                case "response.incomplete": throw ModelError.message(L("The answer was cut off: the model ran out of room.", "Відповідь обірвалася: моделі забракло місця."))
                 case "response.failed", "error":
                     let err = (e["response"] as? [String: Any])?["error"] as? [String: Any] ?? e["error"] as? [String: Any] ?? e
-                    throw ModelError.message(Risk.clean(err["message"] as? String ?? "The model's server stopped with an error.", limit: 300))
+                    throw ModelError.message(Risk.clean(err["message"] as? String ?? L("The model's server stopped with an error.", "Сервер моделі зупинився через помилку."), limit: 300))
                 default: break
                 }
             }
-            throw ModelError.message("The connection ended before the answer was complete. Try again.")
+            throw ModelError.message(L("The connection ended before the answer was complete. Try again.", "З’єднання обірвалося до кінця відповіді. Спробуйте ще раз."))
         } catch let e as URLError {
             if e.code == .cancelled { throw CancellationError() }
             throw HTTP.friendly(e, r)

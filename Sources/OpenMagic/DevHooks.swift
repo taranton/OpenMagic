@@ -26,6 +26,7 @@ enum DevHooks {
                 case "picker":
                     let w = NSWindow(contentViewController: NSHostingController(rootView: ModelPicker(list: (0..<478).map { ModelInfo(id: "maker-\($0 % 9)/model-\($0)", name: "maker-\($0 % 9)/model-\($0)") }) { _ in }))
                     held = w; w.orderBack(nil)
+                case "language": Settings.shared.language = parts.last ?? ""
                 case "look": NSApp.appearance = NSAppearance(named: parts.last == "dark" ? .darkAqua : .aqua)
                 case "icon":      // where the menu-bar icon is and whether it can be seen
                     if let b = (NSApp.delegate as? AppDelegate)?.item.button, let w = b.window {

@@ -13,7 +13,12 @@ enum App {
     static let solidPanel = false
     #endif
     static let support: URL = {
-        let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
+        #if DEVHOOKS
+        let folder = id        // a test copy never touches the history of the real app
+        #else
+        let folder = name
+        #endif
+        let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         return u
     }()
@@ -25,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let services = ServicesProvider()
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        _ = Settings.shared        // sets the language, before the first text
         Focus.start()
         NSApp.mainMenu = mainMenu()
         NSApp.servicesProvider = services
@@ -36,6 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         HotKey.shared.action = { Controller.shared.openWithSelection() }
         HotKey.shared.register(Settings.shared.shortcut)
+        Settings.shared.languageChanged = { [weak self] in
+            NSApp.mainMenu = self?.mainMenu()
+            Controller.shared.languageChanged()
+        }
         Controller.shared.prepare()
         #if DEVHOOKS
         DevHooks.start()
@@ -51,12 +61,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let e = NSApp.currentEvent
         guard e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true else { Controller.shared.openWithSelection(); return }
         let menu = NSMenu()
-        let open = menu.addItem(withTitle: "New Task", action: #selector(openPanel), keyEquivalent: "")
+        let open = menu.addItem(withTitle: L("New Task", "Нове завдання"), action: #selector(openPanel), keyEquivalent: "")
         if #available(macOS 14.4, *), let s = Settings.shared.shortcut { open.subtitle = s.label }
         open.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
-        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        menu.addItem(withTitle: L("Settings…", "Налаштування…"), action: #selector(openSettings), keyEquivalent: ",").image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit \(App.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
+        menu.addItem(withTitle: L("Quit \(App.name)", "Завершити \(App.name)"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         for i in menu.items where i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
         item.menu = menu
         item.button?.performClick(nil)
@@ -69,18 +79,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func mainMenu() -> NSMenu {
         let bar = NSMenu()
         let app = NSMenu()
-        app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
-        app.addItem(withTitle: "Quit \(App.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        app.addItem(withTitle: L("Settings…", "Налаштування…"), action: #selector(openSettings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: L("Quit \(App.name)", "Завершити \(App.name)"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = NSMenu(title: L("Edit", "Редагування"))
+        edit.addItem(withTitle: L("Undo", "Відмінити"), action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: L("Redo", "Повторити"), action: Selector(("redo:")), keyEquivalent: "Z")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        let window = NSMenu(title: "Window")
-        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        edit.addItem(withTitle: L("Cut", "Вирізати"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: L("Copy", "Скопіювати"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L("Paste", "Вставити"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L("Select All", "Вибрати все"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let window = NSMenu(title: L("Window", "Вікно"))
+        window.addItem(withTitle: L("Close", "Закрити"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         for m in [app, edit, window] { let i = NSMenuItem(); i.submenu = m; bar.addItem(i) }
         return bar
     }

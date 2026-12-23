@@ -90,6 +90,9 @@ final class Asked: @unchecked Sendable {
 
 extension Agent {
     func command(_ c: String, changes: [String] = []) async -> (step: Step, forModel: String) {
-        await perform(ToolCall(id: "1", name: "run_command", arguments: jsonString(["command": c, "changes_files": changes] as [String: Any])))
+        let r = await perform(ToolCall(id: "1", name: "run_command", arguments: jsonString(["command": c, "changes_files": changes] as [String: Any])))
+        // A step that did not run says why, in case a test fails only now and then.
+        if !r.step.ok, r.step.summary != "declined" { print("STEP \(c.prefix(80)) => \(r.step.summary) | \(r.forModel.prefix(250).replacingOccurrences(of: "\n", with: " / "))") }
+        return r
     }
 }

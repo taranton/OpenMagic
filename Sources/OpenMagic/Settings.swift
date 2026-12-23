@@ -39,8 +39,9 @@ final class Settings: ObservableObject {
     @Published var provider: Provider { didSet { d.set(provider.rawValue, forKey: "provider") } }
     @Published var address: String { didSet { d.set(address, forKey: "address") } }
     @Published var thinking: Bool { didSet { d.set(thinking, forKey: "thinking") } }
-    /// "" = the Mac's language.
-    @Published var language: String { didSet { d.set(language, forKey: "language") } }
+    /// "" = Ukrainian on a Ukrainian Mac, English on any other.
+    @Published var language: String { didSet { d.set(language, forKey: "language"); if d === UserDefaults.standard { AppLanguage.use(languageCode) }; languageChanged() } }
+    var languageChanged: () -> Void = {}
     @Published var shortcut: Shortcut? { didSet { d.set((try? JSONEncoder().encode(shortcut)) ?? Data(), forKey: "shortcut"); HotKey.shared.register(shortcut) } }
     @Published private var models: [String: String] { didSet { d.set(models, forKey: "models") } }
     /// What the check found: "yes" or "no" per provider, address and model.
@@ -56,7 +57,7 @@ final class Settings: ObservableObject {
         provider = Provider(rawValue: d.string(forKey: "provider") ?? "") ?? .compatible
         address = d.string(forKey: "address") ?? "http://localhost:11434/v1"
         thinking = d.bool(forKey: "thinking")
-        language = d.string(forKey: "language") ?? ""
+        language = d.string(forKey: "language").flatMap { ["en", "uk"].contains($0) ? $0 : nil } ?? ""
         models = d.dictionary(forKey: "models") as? [String: String] ?? [:]
         toolSupport = d.dictionary(forKey: "toolSupport") as? [String: String] ?? [:]
         savedKeys = Set(d.stringArray(forKey: "savedKeys") ?? [])
@@ -70,9 +71,10 @@ final class Settings: ObservableObject {
             load: { store.bool(forKey: flag) ? keys.get("chatgpt") : nil },
             save: { store.set($0 != nil, forKey: flag); _ = keys.set($0, "chatgpt") }))
         signedIn = d.bool(forKey: flag)
+        if d === UserDefaults.standard { AppLanguage.use(languageCode) }
     }
 
-    var languageCode: String { language.isEmpty ? Phrases.systemLanguage : language }
+    var languageCode: String { language.isEmpty ? AppLanguage.system : language }
 
     // MARK: Model
 
@@ -110,10 +112,10 @@ final class Settings: ObservableObject {
     /// What is missing before a task can run.
     var missing: String? {
         switch provider {
-        case .compatible where Connection.normalized(address).isEmpty: return "Choose where your AI model runs: on this Mac (Ollama, LM Studio), on your own server, or at a provider."
-        case .openai where !hasKey, .anthropic where !hasKey, .gemini where !hasKey: return "Add your \(provider.title) key in Settings."
-        case .chatgpt where !signedIn: return "Sign in with ChatGPT in Settings."
-        default: return model.isEmpty ? "Choose a model in Settings." : nil
+        case .compatible where Connection.normalized(address).isEmpty: return L("Choose where your AI model runs: on this Mac (Ollama, LM Studio), on your own server, or at a provider.", "Виберіть, де працює ваша модель ШІ: на цьому Mac (Ollama, LM Studio), на власному сервері чи в онлайн-сервісі.")
+        case .openai where !hasKey, .anthropic where !hasKey, .gemini where !hasKey: return L("Add your \(provider.title) key in Settings.", "Додайте ключ \(provider.title) у налаштуваннях.")
+        case .chatgpt where !signedIn: return L("Sign in with ChatGPT in Settings.", "Увійдіть через ChatGPT у налаштуваннях.")
+        default: return model.isEmpty ? L("Choose a model in Settings.", "Виберіть модель у налаштуваннях.") : nil
         }
     }
 }

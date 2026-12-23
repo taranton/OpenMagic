@@ -324,8 +324,11 @@ actor ChatConversation: Conversation {
         // Gemini's reply goes back exactly as it came (it carries signatures); local servers get it
         // without the thinking, which only fills up their short memory.
         if c.provider == .compatible {
+            // Services on the internet (OpenRouter, DeepSeek) want the marks of the thinking back with tool calls.
+            let marks = Connection.normalized(c.address).hasPrefix("https:") && problem == nil && !calls.isEmpty ? message.filter { ["reasoning_details", "reasoning_content"].contains($0.key) && !($0.value is NSNull) } : [:]
             message = ["role": "assistant", "content": problem != nil && text.isEmpty ? "(cut off)" : text, "tool_calls": message["tool_calls"] as Any].filter { !($0.value is NSNull) }
             if calls.isEmpty { message["tool_calls"] = nil }
+            message.merge(marks) { old, _ in old }
         }
         messages.append(message)
         return Turn(text: text, calls: calls, problem: problem)

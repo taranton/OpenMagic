@@ -250,3 +250,11 @@ final class Rig {
         #expect(r.controller.entries.contains { if case .decision(_, yes) = $0 { return true } else { return false } })
     }
 }
+
+@Suite struct Picker {
+    @Test func searchInALongList() {
+        let list = ["qwen/qwen3.5-35b", "qwen/qwen3.5-4b:free", "z-ai/glm-5.3:free"].map { ModelInfo(id: $0, name: $0) }
+        #expect(ModelPicker.matches(list, "QWEN free").map(\.id) == ["qwen/qwen3.5-4b:free"])
+        #expect(ModelPicker.matches(list, " ").count == 3 && ModelPicker.matches(list, "nothing").isEmpty)
+    }
+}

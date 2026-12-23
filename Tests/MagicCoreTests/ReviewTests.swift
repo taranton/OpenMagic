@@ -252,4 +252,20 @@ import TestSupport
         _ = await a.command("mv a.txt b.txt Sub/")
         #expect(asked.all.first?.facts == ["Move or rename “a.txt”, “b.txt”."], "\(asked.all.first?.facts ?? [])")
     }
+
+    /// OpenRouter and others refuse the next request without them; a server at home gets them left out.
+    @Test(arguments: ["https://openrouter.ai/api/v1", "http://localhost:11434/v1"])
+    func marksOfThinkingGoBack(_ address: String) async throws {
+        let first = StubServer.Answer(StubServer.json(["choices": [["message": ["role": "assistant", "content": "", "reasoning_details": [["type": "reasoning.encrypted", "data": "SIG"]],
+            "tool_calls": [["id": "c1", "type": "function", "function": ["name": "x", "arguments": "{}"]]]], "finish_reason": "tool_calls"]]]))
+        let s = try await StubServer([first, StubServer.say("ok")])
+        var c = Connection(provider: .compatible, address: address, model: "m") { "k" }
+        c.testBase = s.address
+        let chat = ChatConversation(c, system: "", tools: [ToolSpec(name: "x", description: "", parameters: "{}")])
+        await chat.add(user: "go")
+        let calls = try await chat.next().calls
+        await chat.add(results: calls.map { ToolResult(call: $0, text: "done", failed: false) })
+        _ = try await chat.next()
+        #expect(String(decoding: s.requests[1].body, as: UTF8.self).contains("SIG") == address.hasPrefix("https"))
+    }
 }

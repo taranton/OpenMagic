@@ -1,5 +1,6 @@
 #if DEVHOOKS
 import AppKit
+import SwiftUI
 import MagicCore
 
 /// Only in builds made with DEVHOOKS=1: lets a test script open the panel, type and send without
@@ -7,6 +8,7 @@ import MagicCore
 /// question either.
 @MainActor
 enum DevHooks {
+    private static var held: NSWindow?
     static func start() {
         DistributedNotificationCenter.default().addObserver(forName: .init(App.id + ".dev"), object: nil, queue: .main) { n in
             let parts = (n.object as? String ?? "").components(separatedBy: "\n")
@@ -21,6 +23,9 @@ enum DevHooks {
                 case "history": c.showingHistory.toggle()
                 case "settings": SettingsWindow.show(parts.dropFirst().first.flatMap(SettingsView.Page.init) ?? .model, quietly: true)
                 case "provider": Settings.shared.provider = Provider(rawValue: parts.last ?? "") ?? .compatible
+                case "picker":
+                    let w = NSWindow(contentViewController: NSHostingController(rootView: ModelPicker(list: (0..<478).map { ModelInfo(id: "maker-\($0 % 9)/model-\($0)", name: "maker-\($0 % 9)/model-\($0)") }) { _ in }))
+                    held = w; w.orderBack(nil)
                 case "look": NSApp.appearance = NSAppearance(named: parts.last == "dark" ? .darkAqua : .aqua)
                 case "icon":      // where the menu-bar icon is and whether it can be seen
                     if let b = (NSApp.delegate as? AppDelegate)?.item.button, let w = b.window {

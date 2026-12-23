@@ -27,7 +27,7 @@ Open Settings from the gear in the panel or by right-clicking the menu-bar icon.
 |---|---|
 | Ollama | `http://localhost:11434/v1`. Raise its context size to at least 16k: the default is too short for this |
 | LM Studio | `http://localhost:1234/v1`, with a model loaded and a context of at least 16k |
-| Own server | its address, and a key if it wants one |
+| Own server, or OpenRouter, Groq, Mistral, DeepSeek and other services with an OpenAI-compatible address | its address, and a key if it wants one |
 | OpenAI, Anthropic, Gemini | your key, kept in the macOS Keychain |
 | ChatGPT plan | sign in on OpenAI's page |
 

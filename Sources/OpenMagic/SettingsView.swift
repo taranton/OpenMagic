@@ -172,6 +172,11 @@ struct SettingsView: View {
                     Button("Ollama") { s.address = "http://localhost:11434/v1" }
                     Button("LM Studio") { s.address = "http://localhost:1234/v1" }
                     Button("llama.cpp server") { s.address = "http://localhost:8080/v1" }
+                    Divider()
+                    Button("OpenRouter") { s.address = "https://openrouter.ai/api/v1" }
+                    Button("Groq") { s.address = "https://api.groq.com/openai/v1" }
+                    Button("Mistral") { s.address = "https://api.mistral.ai/v1" }
+                    Button("DeepSeek") { s.address = "https://api.deepseek.com/v1" }
                 } label: { Text("Presets") }.frame(width: Self.side)
             }
             line
@@ -216,10 +221,14 @@ struct SettingsView: View {
         key = ""; loadModels()
     }
 
+    @State private var choosing = false
     private var modelRow: some View {
         row("Model") {
             field { TextField("", text: Binding(get: { s.model }, set: { s.model = $0; check = .idle }), prompt: Text("Name of the model")).autocorrectionDisabled() }
-            if !list.isEmpty {
+            if list.count > 20 {
+                Button { choosing = true } label: { Text("Choose…").frame(maxWidth: .infinity) }.frame(width: Self.side)
+                    .popover(isPresented: $choosing, arrowEdge: .trailing) { ModelPicker(list: list) { s.model = $0; check = .idle; choosing = false } }
+            } else if !list.isEmpty {
                 Menu("Choose") { ForEach(list) { m in Button(m.name) { s.model = m.id; check = .idle } } }.frame(width: Self.side)
             } else {
                 Button(action: loadModels) { Text("Show models").frame(maxWidth: .infinity) }.frame(width: Self.side)
@@ -434,4 +443,39 @@ struct SettingsView: View {
 private struct SidebarMaterial: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView { let v = NSVisualEffectView(); v.material = .sidebar; v.blendingMode = .behindWindow; return v }
     func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
+/// Services such as OpenRouter offer hundreds of models: too many for a menu.
+struct ModelPicker: View {
+    let list: [ModelInfo]
+    let pick: (String) -> Void
+    @State private var search = ""
+    @FocusState private var typing: Bool
+
+    static func matches(_ list: [ModelInfo], _ search: String) -> [ModelInfo] {
+        let words = search.lowercased().split(separator: " ")
+        return list.filter { m in words.allSatisfy { m.id.lowercased().contains($0) || m.name.lowercased().contains($0) } }
+    }
+
+    var body: some View {
+        let found = Self.matches(list, search)
+        VStack(spacing: 0) {
+            TextField("", text: $search, prompt: Text("Search \(list.count) models")).textFieldStyle(.roundedBorder).focused($typing)
+                .onSubmit { if let m = found.first { pick(m.id) } }.padding(10)
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(found) { m in
+                        Button { pick(m.id) } label: {
+                            Text(m.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 5).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    if found.isEmpty { Text("No model with this name").font(.system(size: 12)).foregroundStyle(.secondary).padding(12) }
+                }
+            }
+        }
+        .frame(width: 320, height: 340)
+        .onAppear { typing = true }
+    }
 }

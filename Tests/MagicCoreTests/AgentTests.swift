@@ -102,7 +102,8 @@ import TestSupport
         #expect(r.forModel.contains("changes_files"))
         #expect(asked.all.isEmpty)
         let r2 = await a.command(script, changes: ["a.txt"])
-        #expect(r2.step.ok && f.text("a.txt") == "x" && asked.all.count == 1 && f.trashed == ["a.txt"])
+        #expect(r2.step.ok, "\(r2.forModel)")
+        #expect(f.text("a.txt") == "x" && asked.all.count == 1 && f.trashed == ["a.txt"], "\(asked.all.map(\.facts)) \(f.trashed) \(r2.forModel)")
         let r3 = await a.command(script, changes: ["."])
         #expect(!r3.step.ok && r3.forModel.contains("must name"))
     }

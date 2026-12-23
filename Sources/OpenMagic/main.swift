@@ -6,6 +6,12 @@ enum App {
     /// is one line in Scripts/build.sh.
     static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "OpenMagic"
     static let id = Bundle.main.bundleIdentifier ?? "org.openmagic.dev"
+    /// Glass has nothing behind it in a picture of the window alone: pictures for the page use a plain panel.
+    #if DEVHOOKS
+    static let solidPanel = ProcessInfo.processInfo.environment["SOLID_PANEL"] != nil
+    #else
+    static let solidPanel = false
+    #endif
     static let support: URL = {
         let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

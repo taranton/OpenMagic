@@ -7,9 +7,18 @@ Right-click files in Finder, say what you want in your own words, and an AI assi
 - **Several steps, not one command.** It looks at the files, picks a way, does it, checks the result and tells you.
 - **Your model.** A local one through Ollama, LM Studio or any OpenAI-compatible server, or OpenAI, Anthropic, Google Gemini with your own key, or your ChatGPT plan.
 - **Asks in plain language.** Before anything is deleted, replaced, moved or installed you see which files and what happens to them.
-- **Small.** A native menu-bar app of about 3 MB, with no bundled browser and no account.
+- **Small.** A native menu-bar app under 5 MB, with no bundled browser, no account and no tracking.
+
+![A video on its way under 100 MB, and the result](docs/task.png)
 
 Status: early version. Keep backups of important files.
+
+## Install
+
+Download the `.dmg` from [Releases](../../releases), open it and drag OpenMagic to Applications. It is signed and
+checked by Apple. macOS 14 or newer, Apple silicon or Intel (Intel has had little testing so far).
+
+There is no window at first: look for the star in the menu bar, then connect a model as described below.
 
 ## Open it
 
@@ -22,6 +31,8 @@ For 2 and 3 macOS asks once whether the app may talk to Finder. That is how it l
 ## Set up a model
 
 Open Settings from the gear in the panel or by right-clicking the menu-bar icon.
+
+![The settings window](docs/settings.png)
 
 | Connection | What you need |
 |---|---|
@@ -39,6 +50,8 @@ assistant reads to do the task go to that provider.
 
 ## How your files are protected
 
+![The app asks before it deletes a file](docs/question.png)
+
 Two layers that do not depend on the model behaving well:
 
 1. **Before each command** the app reads it and works out what it would do. Deleting, replacing, moving,
@@ -55,6 +68,9 @@ plain command by itself. Python packages an assistant needs are fetched from PyP
 folder, ready-made ones only and without sight of your files. The sandbox uses
 `sandbox-exec`, which Apple calls deprecated though macOS still relies on it. A mistake inside a *new* file is
 still a mistake: look at the result. Found a way around? Please report it privately first.
+
+**Without extra programs** pictures, PDF, text, archives and simple video jobs work with what macOS has. MP3, GIF,
+joining videos and a finer choice of size need `ffmpeg`; the app offers to install it through Homebrew if you have that.
 
 ## Build and test
 

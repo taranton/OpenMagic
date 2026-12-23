@@ -132,7 +132,9 @@ enum Style {
 
 private struct GlassBackground: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
+        if App.solidPanel {
+            content.background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: Style.corner, style: .continuous))
+        } else if #available(macOS 26.0, *) {
             content.glassEffect(.regular, in: .rect(cornerRadius: Style.corner))
         } else {
             content

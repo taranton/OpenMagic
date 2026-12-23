@@ -18,4 +18,4 @@ models, no programs of others. It links against Apple's system frameworks.
 example Pillow (MIT-CMU), python-docx (MIT), openpyxl (MIT) or matplotlib (PSF-style).
 
 If ffmpeg is ever shipped inside the app, its licence has to be followed: an LGPL build, its licence text
-and an offer of its source code. Leaving it out avoids this and keeps the app at about 2 MB.
+and an offer of its source code. Leaving it out avoids this and keeps the app small.

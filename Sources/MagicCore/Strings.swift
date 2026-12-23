@@ -145,7 +145,8 @@ public struct Question: Sendable, Identifiable {
         else if kinds.contains(.program) { undo = phrases[.contained] }
         else { undo = "" }
         self.details = details
-        self.explain = explain
+        // Plain deleting is said fully by the app; a model tends to add "for good", against the line about the Trash.
+        self.explain = explain && kinds != [.delete]
     }
 
     private static func rank(_ k: Risk.Kind) -> Int { Risk.Kind.allCases.firstIndex(of: k) ?? 0 }

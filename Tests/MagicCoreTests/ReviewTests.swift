@@ -268,4 +268,12 @@ import TestSupport
         _ = try await chat.next()
         #expect(String(decoding: s.requests[1].body, as: UTF8.self).contains("SIG") == address.hasPrefix("https"))
     }
+
+    @Test func deletingNeedsNoSecondOpinion() async {
+        let f = Fixture()
+        let (a, asked) = f.agent(false)
+        _ = await a.command("rm a.txt")
+        _ = await a.command("mv b.txt c.txt")
+        #expect(asked.all.map(\.explain) == [false, true])
+    }
 }

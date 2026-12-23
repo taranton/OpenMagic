@@ -1,0 +1,93 @@
+import AppKit
+import MagicCore
+
+enum App {
+    /// Everything that shows the name or keeps data takes it from the bundle, so renaming the app
+    /// is one line in Scripts/build.sh.
+    static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "OpenMagic"
+    static let id = Bundle.main.bundleIdentifier ?? "org.openmagic.dev"
+    static let support: URL = {
+        let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return u
+    }()
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var item: NSStatusItem!
+    private let services = ServicesProvider()
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        Focus.start()
+        NSApp.mainMenu = mainMenu()
+        NSApp.servicesProvider = services
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let icon = NSImage(systemSymbolName: "wand.and.sparkles", accessibilityDescription: App.name) ?? NSImage(systemSymbolName: "sparkles", accessibilityDescription: App.name)
+        icon?.isTemplate = true
+        item.button?.image = icon
+        item.button?.toolTip = App.name
+        item.button?.target = self
+        item.button?.action = #selector(clicked)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        HotKey.shared.action = { Controller.shared.openWithSelection() }
+        HotKey.shared.register(Settings.shared.shortcut)
+        Controller.shared.prepare()
+        #if DEVHOOKS
+        DevHooks.start()
+        #endif
+        if Settings.shared.missing != nil, !UserDefaults.standard.bool(forKey: "welcomed") {
+            UserDefaults.standard.set(true, forKey: "welcomed")
+            SettingsWindow.show()
+        }
+    }
+
+    /// Left click opens the panel, right click (or Control-click) the menu.
+    @objc private func clicked() {
+        let e = NSApp.currentEvent
+        guard e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true else { Controller.shared.openWithSelection(); return }
+        let menu = NSMenu()
+        let open = menu.addItem(withTitle: "New Task", action: #selector(openPanel), keyEquivalent: "")
+        if #available(macOS 14.4, *), let s = Settings.shared.shortcut { open.subtitle = s.label }
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit \(App.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        for i in menu.items where i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+    @objc private func openPanel() { Controller.shared.openWithSelection() }
+    @objc private func openSettings() { SettingsWindow.show() }
+
+    /// Never shown for a menu-bar app, but text fields need it for copy, paste and undo.
+    private func mainMenu() -> NSMenu {
+        let bar = NSMenu()
+        let app = NSMenu()
+        app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: "Quit \(App.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        for m in [app, edit, window] { let i = NSMenuItem(); i.submenu = m; bar.addItem(i) }
+        return bar
+    }
+
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { SettingsWindow.show(); return false }
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    withExtendedLifetime(delegate) { app.run() }
+}

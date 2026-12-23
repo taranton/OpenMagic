@@ -1,0 +1,635 @@
+// Built-in skills: SKILL.md playbooks plus bundled scripts, written into the app's skills folder at
+// launch (Workspace.installSkills) whenever a file differs from the text below.
+
+public enum Skills {
+    public struct Bundled: Sendable { public let name: String; public let files: [String: String] }
+
+    public static let all: [Bundled] = [
+        Bundled(name: "video-audio", files: [
+            "SKILL.md": #"""
+---
+name: video-audio
+description: Trigger for any work on video or sound files — make a video smaller or fit it under a size (for mail, Telegram, upload), convert between formats (MOV, MP4, MKV, AVI, WebM, GIF, MP3, M4A, WAV, FLAC), cut, trim, split into parts, join, extract or remove the sound, rotate, change resolution or speed, louder/normalise.
+---
+# Video and sound — tested recipes
+
+Check tools first: `command -v ffmpeg ffprobe`. If missing: `brew install ffmpeg` (the app asks the
+user). macOS's own `afconvert` covers the basics for sound:
+`afconvert -f m4af -d aac -b 192000 IN OUT.m4a`.
+
+Look before you encode: `ffprobe -v error -show_entries format=duration,size,bit_rate:stream=codec_type,codec_name,width,height,avg_frame_rate,color_transfer -of compact "IN"`.
+
+Always write NEW files next to the original ("name (small).mp4", "name.mp3"); never `-y` onto an
+existing file — use `-n` so ffmpeg refuses to overwrite. Add `-hide_banner -loglevel error -nostats`
+so the output stays short.
+
+## Fit a video under a size ("до 100 МБ", "for email", "under 25 MB")
+Use the bundled script — it measures the video, splits the budget between picture and sound,
+lowers resolution only when the bitrate would look blocky, encodes in two passes and re-checks
+the size. Never hand-roll this with a single CRF guess.
+```
+bash "$MAGIC_SKILLS/video-audio/assets/fit-to-size.sh" "IN" 100            # H.264, plays everywhere
+bash "$MAGIC_SKILLS/video-audio/assets/fit-to-size.sh" "IN" 100 --hevc     # ~30% better quality per MB, Apple/modern devices
+bash "$MAGIC_SKILLS/video-audio/assets/fit-to-size.sh" "IN" 100 --fast     # hardware encoder, much faster, a bit softer
+```
+It prints `OUTPUT=… SIZE_MB=… RESOLUTION=…`; report those. Exit 5 = target too small for the
+length (tell the user and suggest a bigger size or a shorter clip); exit 6 = already under the
+target (say so, do nothing). Common limits: Gmail 25 MB, Telegram 2000 MB, WhatsApp 100 MB (2 GB as
+a document), Discord 10 MB. Videos over ~20 min take a while; tell the user in the final reply how
+long it took.
+
+## Make a video smaller (no exact size given)
+Same look, much smaller — H.265 constant quality:
+`ffmpeg -hide_banner -loglevel error -nostats -i "IN" -c:v libx265 -crf 26 -preset medium -tag:v hvc1 -c:a aac -b:a 128k -movflags +faststart -n "OUT.mp4"`
+Must play on old Windows/TVs: `-c:v libx264 -crf 23 -preset slow -pix_fmt yuv420p` instead.
+Also smaller: `-vf scale=-2:1080` (or 720) when the source is 4K. Long video and speed matters:
+`-c:v hevc_videotoolbox -q:v 55 -tag:v hvc1` (hardware, several times faster).
+iPhone HDR (color_transfer arib-std-b67 / smpte2084): stay on H.265 with `-pix_fmt yuv420p10le`;
+H.264 makes HDR look washed out.
+
+## Change the container / format
+- MOV↔MP4↔MKV with H.264/H.265 + AAC inside: copy, no quality loss, seconds:
+  `ffmpeg -i "IN" -c copy -movflags +faststart -n "OUT.mp4"` (MKV→MP4 fails on some subtitle or
+  audio codecs: then `-c:v copy -c:a aac -b:a 192k -sn`).
+- AVI, WMV, FLV, old codecs → re-encode with the "smaller" line above (H.264 for compatibility).
+- WebM for the web: `-c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -c:a libopus -b:a 96k`.
+- GIF (short clips only): `ffmpeg -i "IN" -vf "fps=12,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" -n "OUT.gif"`.
+- ProRes for editing: `-c:v prores_videotoolbox -profile:v 2 -c:a pcm_s16le OUT.mov`.
+
+## Cut, split, join
+- Fast cut, no re-encode (starts on the nearest keyframe, can be off by a second or two):
+  `ffmpeg -ss 00:01:30 -to 00:02:45 -i "IN" -c copy -avoid_negative_ts make_zero -n "OUT"`
+- Frame-exact cut: put `-ss/-to` AFTER `-i` and re-encode (`-c:v libx264 -crf 18 -preset fast -c:a aac`).
+- Split into N-minute parts: `ffmpeg -i "IN" -c copy -map 0 -f segment -segment_time 600 -reset_timestamps 1 "OUTDIR/name part %02d.mp4"`
+- Join files with the same codecs: write a list in $MAGIC_TMP (`file '/abs/path/a.mp4'` per line),
+  then `ffmpeg -f concat -safe 0 -i "$MAGIC_TMP/list.txt" -c copy -n "OUT"`. Different codecs or
+  sizes: re-encode with the concat filter.
+
+## Sound
+- Extract from video without loss: AAC inside → `-vn -c:a copy OUT.m4a`; otherwise
+  `-vn -c:a aac -b:a 192k OUT.m4a`.
+- MP3: `-c:a libmp3lame -q:a 2` (≈190 kbit/s VBR, transparent). Voice/podcast: `-q:a 5` or `-ac 1 -b:a 64k`.
+- WAV for editing: `-c:a pcm_s16le`; FLAC lossless: `-c:a flac`.
+- Even out loudness (speech, lectures): `-af loudnorm=I=-16:TP=-1.5:LRA=11`.
+- Remove the sound from a video: `-c:v copy -an`.
+- Never re-encode a lossy file to a higher bitrate "for quality": it only grows the file.
+
+## Other common asks
+- Rotate: `-vf transpose=1` (90° right), `transpose=2` (left), `hflip,vflip` (180°). Phone video
+  that only *shows* sideways: `-c copy -metadata:s:v:0 rotate=90` is NOT reliable; re-encode.
+- Speed ×2: `-vf setpts=PTS/2 -af atempo=2`; slow ×0.5: `setpts=PTS*2`, `atempo=0.5`.
+- Still frame: `-ss 00:00:10 -i "IN" -frames:v 1 -q:v 2 -n "OUT.jpg"`.
+- Many files: loop in zsh (`for f in *.mov; do …; done`) and put results into a new subfolder.
+"""#,
+            "assets/fit-to-size.sh": #"""
+#!/bin/bash
+# fit-to-size.sh — re-encode a video so the new file lands just under a size limit,
+# at the best quality that fits (two-pass encoding, resolution lowered only when needed).
+#
+#   fit-to-size.sh INPUT TARGET_MB [OUTPUT] [--hevc] [--fast]
+#
+#   TARGET_MB  the limit in megabytes as Finder shows them (1 MB = 1,000,000 bytes)
+#   OUTPUT     optional; default: "<name> (under N MB).mp4" next to the input.
+#              An existing file is never replaced: a free name is picked instead.
+#   --hevc     H.265 instead of H.264: about a third smaller at the same look; plays on
+#              Apple devices and modern PCs/phones, not on some old players. HDR sources
+#              always use H.265 10-bit (H.264 would wash the colours out).
+#   --fast     the Mac's hardware encoder, one pass: several times faster, a bit less
+#              sharp at the same size, size hits the target less precisely.
+#
+# Prints one summary line at the end: OUTPUT=…  SIZE_MB=…  RESOLUTION=…  VIDEO_KBPS=…
+set -euo pipefail
+export LC_ALL=C
+
+in=""; target=""; out=""; hevc=0; fast=0
+for a in "$@"; do
+  case "$a" in
+    --hevc) hevc=1 ;;
+    --fast) fast=1 ;;
+    *) if [ -z "$in" ]; then in="$a"; elif [ -z "$target" ]; then target="$a"; elif [ -z "$out" ]; then out="$a"; fi ;;
+  esac
+done
+[ -n "$in" ] && [ -n "$target" ] || { echo "usage: fit-to-size.sh INPUT TARGET_MB [OUTPUT] [--hevc] [--fast]" >&2; exit 2; }
+[ -f "$in" ] || { echo "error: no such file: $in" >&2; exit 2; }
+command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || {
+  echo "error: ffmpeg is not installed. Install it with: brew install ffmpeg" >&2; exit 3; }
+
+probe() { ffprobe -v error "$@" -of default=nw=1:nk=1 "$in" | head -1; }
+dur=$(probe -show_entries format=duration)
+[ -n "$dur" ] && [ "$dur" != "N/A" ] || { echo "error: cannot read the video's duration" >&2; exit 4; }
+w=$(probe -select_streams v:0 -show_entries stream=width)
+h=$(probe -select_streams v:0 -show_entries stream=height)
+fps_raw=$(probe -select_streams v:0 -show_entries stream=avg_frame_rate)
+trc=$(probe -select_streams v:0 -show_entries stream=color_transfer)
+rot=$(ffprobe -v error -select_streams v:0 -show_entries stream_side_data=rotation -of default=nw=1:nk=1 "$in" | head -1)
+has_audio=$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$in" | head -1)
+in_bytes=$(stat -f %z "$in")
+
+read -r fps <<<"$(awk -v r="$fps_raw" 'BEGIN{split(r,p,"/"); f=(p[2]>0)?p[1]/p[2]:p[1]; if(f<=0||f>240)f=30; printf "%.3f", f}')"
+# A portrait phone video is stored landscape with a rotation tag: plan on the shown shape.
+case "$rot" in 90|-90|270|-270) t=$w; w=$h; h=$t ;; esac
+
+hdr=0; case "$trc" in smpte2084|arib-std-b67) hdr=1; hevc=1 ;; esac
+
+# Budget: 3% for the container, the rest split between sound and picture.
+total_kbps=$(awk -v mb="$target" -v d="$dur" 'BEGIN{printf "%d", mb*8000*0.97/d}')
+if [ -z "$has_audio" ]; then a_kbps=0
+elif [ "$total_kbps" -gt 3000 ]; then a_kbps=160
+elif [ "$total_kbps" -gt 1000 ]; then a_kbps=128
+elif [ "$total_kbps" -gt 400 ]; then a_kbps=96
+else a_kbps=64; fi
+v_kbps=$((total_kbps - a_kbps))
+if [ "$v_kbps" -lt 120 ]; then
+  echo "error: ${target} MB is too small for $(awk -v d="$dur" 'BEGIN{printf "%d", d/60}') min of video (would leave ${v_kbps} kbit/s for the picture). Ask for a bigger size, a shorter clip, or audio only." >&2
+  exit 5
+fi
+if [ $((in_bytes)) -le $(awk -v mb="$target" 'BEGIN{printf "%d", mb*1000000}') ]; then
+  echo "note: the video is already under ${target} MB ($(awk -v b="$in_bytes" 'BEGIN{printf "%.1f", b/1000000}') MB); encoding anyway would only lose quality." >&2
+  exit 6
+fi
+
+# Pick the largest common height whose bits-per-pixel stays watchable
+# (H.264 needs about 0.06, H.265 about 0.035 for a clean picture).
+need=$([ "$hevc" = 1 ] && echo 0.035 || echo 0.06)
+fps_out=$fps
+read -r out_h fps_out <<<"$(awk -v v="$v_kbps" -v w="$w" -v h="$h" -v f="$fps" -v need="$need" 'BEGIN{
+  split("4320 2160 1440 1080 720 540 480 360", H, " ");
+  if (f > 31 && v*1000/(w*h*f) < need) f = 30;          # 60 fps costs bits; drop to 30 first
+  best = 360;
+  for (i = 1; i <= 8; i++) { c = H[i]; if (c > h) continue;
+    cw = w * c / h; if (v*1000/(cw*c*f) >= need) { best = c; break } }
+  if (best > h) best = h;
+  printf "%d %s", best, f }')"
+
+vf=""
+if [ "$out_h" -lt "$h" ]; then vf="scale=-2:${out_h}:flags=lanczos"; fi
+if [ "$fps_out" != "$fps" ]; then vf="${vf:+$vf,}fps=${fps_out}"; fi
+res="$(awk -v w="$w" -v h="$h" -v o="$out_h" 'BEGIN{ow=int(w*o/h/2+0.5)*2; printf "%dx%d", ow, o}')"
+
+# Output name: never replace an existing file.
+dir=$(cd "$(dirname "$in")" && pwd); base=$(basename "$in"); stem="${base%.*}"
+if [ -z "$out" ]; then out="$dir/$stem (under ${target} MB).mp4"; fi
+if [ -e "$out" ]; then
+  o_stem="${out%.*}"; o_ext="${out##*.}"; n=2
+  while [ -e "$o_stem $n.$o_ext" ]; do n=$((n+1)); done
+  out="$o_stem $n.$o_ext"
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/fit2size.XXXXXX"); trap 'rm -rf "$work"' EXIT
+dur_min=$(awk -v d="$dur" 'BEGIN{printf "%d", d/60}')
+preset=slow; [ "$dur_min" -ge 20 ] && preset=medium; [ "$dur_min" -ge 60 ] && preset=fast
+
+audio_args=(-an)
+[ "$a_kbps" -gt 0 ] && audio_args=(-c:a aac -b:a "${a_kbps}k" -ac 2)
+vf_args=(); [ -n "$vf" ] && vf_args=(-vf "$vf")
+common=(-hide_banner -loglevel error -nostats -i "$in" -map 0:v:0 -map "0:a:0?" ${vf_args[@]+"${vf_args[@]}"})
+
+encode() {   # $1 = video kbit/s, $2 = output
+  local vk=$1 dst=$2
+  if [ "$fast" = 1 ]; then
+    local enc=h264_videotoolbox tag=(); [ "$hevc" = 1 ] && enc=hevc_videotoolbox && tag=(-tag:v hvc1)
+    ffmpeg "${common[@]}" -c:v "$enc" -b:v "${vk}k" -maxrate "$((vk*3/2))k" -bufsize "$((vk*2))k" ${tag[@]+"${tag[@]}"} \
+      -pix_fmt yuv420p "${audio_args[@]}" -movflags +faststart -n "$dst"
+  elif [ "$hevc" = 1 ]; then
+    local pix=yuv420p hdr_args=()
+    [ "$hdr" = 1 ] && pix=yuv420p10le && hdr_args=(-color_primaries bt2020 -color_trc "$trc" -colorspace bt2020nc)
+    ffmpeg "${common[@]}" -c:v libx265 -preset "$preset" -b:v "${vk}k" -pix_fmt "$pix" ${hdr_args[@]+"${hdr_args[@]}"} \
+      -x265-params "pass=1:stats=$work/x265.log:log-level=error" -an -f null /dev/null
+    ffmpeg "${common[@]}" -c:v libx265 -preset "$preset" -b:v "${vk}k" -pix_fmt "$pix" ${hdr_args[@]+"${hdr_args[@]}"} \
+      -x265-params "pass=2:stats=$work/x265.log:log-level=error" -tag:v hvc1 \
+      "${audio_args[@]}" -movflags +faststart -n "$dst"
+  else
+    ffmpeg "${common[@]}" -c:v libx264 -preset "$preset" -b:v "${vk}k" -pix_fmt yuv420p \
+      -pass 1 -passlogfile "$work/x264" -an -f null /dev/null
+    ffmpeg "${common[@]}" -c:v libx264 -preset "$preset" -b:v "${vk}k" -pix_fmt yuv420p \
+      -pass 2 -passlogfile "$work/x264" "${audio_args[@]}" -movflags +faststart -n "$dst"
+  fi
+}
+
+limit=$(awk -v mb="$target" 'BEGIN{printf "%d", mb*1000000}')
+encode "$v_kbps" "$work/out.mp4"
+size=$(stat -f %z "$work/out.mp4")
+if [ "$size" -gt "$limit" ]; then
+  # Rare with two passes: shrink the picture budget by the overshoot and encode once more.
+  v_kbps=$(awk -v v="$v_kbps" -v s="$size" -v l="$limit" 'BEGIN{printf "%d", v*l/s*0.96}')
+  rm -f "$work/out.mp4" "$work"/x264* "$work"/x265*
+  encode "$v_kbps" "$work/out.mp4"
+  size=$(stat -f %z "$work/out.mp4")
+fi
+mv -n "$work/out.mp4" "$out"
+[ -e "$out" ] || { echo "error: could not save $out" >&2; exit 7; }
+printf 'OUTPUT=%s  SIZE_MB=%.1f  RESOLUTION=%s  FPS=%s  VIDEO_KBPS=%s  AUDIO_KBPS=%s  CODEC=%s%s\n' \
+  "$out" "$(awk -v b="$size" 'BEGIN{print b/1000000}')" "$res" "$fps_out" "$v_kbps" "$a_kbps" \
+  "$([ "$hevc" = 1 ] && echo H.265 || echo H.264)" "$([ "$size" -gt "$limit" ] && echo '  WARNING=still over the limit' || true)"
+"""#,
+        ]),
+        Bundled(name: "images", files: [
+            "SKILL.md": #"""
+---
+name: images
+description: Trigger for work on pictures and photos — convert between formats (HEIC, JPG, PNG, WebP, AVIF, TIFF, GIF, PDF), resize or shrink, compress for mail or web, rotate, strip location/metadata, combine images into one PDF, make a contact sheet.
+---
+# Images and photos — tested recipes
+
+macOS's own `sips` does most of it with no install. It reads WebP and JPEG-XL but cannot WRITE
+WebP: use `cwebp` if it is installed, otherwise Pillow in the Magic Python environment (no
+system install, never asks): `"$MAGIC_VENV/bin/pip" install -q pillow`, then
+`Image.open(src).save(dst, "WEBP", quality=82)` in a short script in $MAGIC_TMP. sips writes JPEG,
+PNG, HEIC, AVIF, TIFF, GIF, JPEG-2000 and PDF.
+
+Always write NEW files: `--out` into a new subfolder named after the result ("JPG", "Small",
+"Web") next to the originals, and make that folder first with `mkdir -p`: without it sips writes
+one file with the folder's name.
+ONLY when the user asked to replace or overwrite the original: the same command without `--out`,
+e.g. `sips --resampleWidth 1024 "IN"`, with the file listed in changes_files (the user is asked, the earlier
+version goes to the Trash).
+
+## Convert
+`mkdir -p "JPG" && for f in *.(heic|HEIC|png|PNG); do sips -s format jpeg -s formatOptions 85 "$f" --out "JPG/${f:r}.jpg"; done`
+- Quality (`formatOptions`): JPEG/HEIC/AVIF 80–90 for photos (85 is a good default); 70 when
+  size matters most. PNG has no quality setting (lossless).
+- Transparent PNG → JPEG: sips fills the transparency with white; say so if the images have it
+  (`sips -g hasAlpha`).
+- Screenshots, diagrams, text → keep PNG (JPEG blurs sharp edges); photos → JPEG or HEIC.
+- HEIC is ~half the size of JPEG at the same look but old Windows apps may not open it;
+  for sharing with anyone, JPEG.
+- WebP: `cwebp -q 82 -metadata icc "IN" -o "OUT.webp"` (or Pillow, above); lossless for graphics: `cwebp -lossless`.
+- AVIF (smallest, modern browsers): `sips -s format avif -s formatOptions 70 "IN" --out "OUT.avif"`.
+
+## Resize / shrink
+- Longest side to N pixels, keeps proportions: `mkdir -p "Small" && sips -Z 2048 "IN" --out "Small/IN"`.
+- Exact width: `sips --resampleWidth 1600 "IN" --out …`; exact height: `--resampleHeight`. Use ONE of these or
+  `-Z`, never two together (sips then applies both and the picture comes out far too small). Never upscale small images (it only blurs).
+- For mail/messengers: longest side 2048, JPEG 80 → usually 300–800 KB per photo.
+- Check sizes: `sips -g pixelWidth -g pixelHeight "IN"`.
+
+## Rotate, crop
+`sips -r 90 "IN" --out "OUT"` (clockwise). Crop to a box: `sips -c HEIGHT WIDTH "IN" --out "OUT"`
+(centre crop). Most photos only *display* rotated via EXIF orientation; sips applies it on export.
+
+## Metadata, location
+- Look: `mdls -name kMDItemLatitude -name kMDItemLongitude -name kMDItemContentCreationDate "IN"`.
+- Remove location and camera data on copies: `exiftool -all= -tagsfromfile @ -orientation -icc_profile -o "Clean/" "IN"`
+  (`brew install exiftool`). Without exiftool: re-encode through sips loses most EXIF but keeps some.
+
+## Images → one PDF
+One page per picture, in the order given, nothing to install:
+`osascript -l JavaScript "$MAGIC_SKILLS/documents/assets/pdf-tool.js" merge "Album.pdf" "1.jpg" "2.png"`.
+Big photos: make smaller JPEGs first (above), or the PDF gets as heavy as the originals together.
+One page per image, quick: `sips -s format pdf "IN" --out "OUT.pdf"`.
+
+## Many files
+zsh globs: `*.(jpg|jpeg|JPG|JPEG)`; recursive `**/*.heic`. Count first (`ls … | wc -l`), and say in
+the reply how many were converted and where they went.
+"""#,
+        ]),
+        Bundled(name: "documents", files: [
+            "SKILL.md": #"""
+---
+name: documents
+description: Trigger for documents and spreadsheets — convert between TXT, RTF, DOC/DOCX, ODT, HTML, Markdown and PDF; make a nicely formatted Word file; read, sum or summarise Excel/Numbers/CSV tables; merge, split or extract pages from PDFs; get text out of PDFs or Word files.
+---
+# Documents, tables, PDF — tested recipes
+
+## Reading (no install)
+- To READ a PDF, DOCX, RTF or text file use the read_file tool: it already converts them to text.
+- CSV: read_file, or Python's built-in `csv` module.
+- XLSX/XLS: openpyxl or pandas in the Magic Python environment (see the rules):
+  `"$MAGIC_VENV/bin/pip" install openpyxl` once, then a short script in $MAGIC_TMP that prints the
+  sheet names, the header row and only the rows you need — never dump a whole big sheet.
+  Read values with `load_workbook(path, data_only=True, read_only=True)` (formulas → their values).
+- Numbers files (.numbers): open with `osascript` + Numbers and export to CSV into $MAGIC_TMP
+  (the app asks first), or ask the user to export.
+
+## Markdown or text → a nicely formatted Word file (the usual ask)
+Use the bundled script; it needs no system install (python-docx goes into the Magic environment
+silently). Headings, nested lists, bold/italic, links, quotes, code, tables with a shaded header:
+```
+[ -x "$MAGIC_VENV/bin/python" ] || python3 -m venv "$MAGIC_VENV"
+"$MAGIC_VENV/bin/pip" show python-docx >/dev/null 2>&1 || "$MAGIC_VENV/bin/pip" install -q python-docx
+"$MAGIC_VENV/bin/python" "$MAGIC_SKILLS/documents/assets/md-to-docx.py" "IN.md"      # → IN.docx next to it
+```
+Options: `--font "Georgia" --size 12`, or an output path as the second argument. It never
+replaces a file (adds " 2"). Prints `OUTPUT=…`. Use pandoc only when it is already installed
+(`command -v pandoc`) or the user asks for it; do not install pandoc with Homebrew just for this.
+
+## Other text conversions
+macOS's own `textutil` converts between txt, rtf, rtfd, html, doc, docx, odt, wordml, webarchive:
+`textutil -convert docx -output "OUT.docx" "IN.rtf"`; `textutil -convert txt -stdout "IN.docx"`.
+- Formatting the script can't do (colours per speaker, timestamps in bold, page layout):
+  python-docx in the Magic environment with your own short script in $MAGIC_TMP. If this is
+  likely to be asked again, keep the script in $MAGIC_TOOLS (see the rules).
+- DOCX/HTML/MD → PDF: textutil cannot make PDF and `cupsfilter` produces empty files on current
+  macOS. Options in order: Google Chrome if installed —
+  `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu --no-pdf-header-footer --print-to-pdf="OUT.pdf" "file:///abs/IN.html"`
+  (convert DOCX/MD to HTML first with textutil/pandoc); LibreOffice if installed —
+  `soffice --headless --convert-to pdf --outdir "DIR" "IN.docx"`; Pages/Word via osascript.
+  LibreOffice is a ~1 GB install: ask the user in words before installing it.
+
+## PDF pages
+Ready script, nothing to install (macOS's own PDFKit). OUT must be a new name; page numbers start at 1:
+- Join PDFs (pictures too), in the user's order:
+  `osascript -l JavaScript "$MAGIC_SKILLS/documents/assets/pdf-tool.js" merge "OUT.pdf" "A.pdf" "B.pdf"`
+- Take out or reorder pages: `… pdf-tool.js" pages "OUT.pdf" "IN.pdf" 3-7,1` (one call per part to split).
+- Turn pages: `… pdf-tool.js" rotate "OUT.pdf" "IN.pdf" 90` (add `2-4` for some pages only).
+- Page count: `… pdf-tool.js" info "IN.pdf"`.
+- Make a scanned PDF smaller: `brew install ghostscript` (a step of its own), then
+  `gs -sDEVICE=pdfwrite -dPDFSETTINGS=/ebook -dNOPAUSE -dBATCH -dQUIET -sOutputFile="OUT.pdf" "IN.pdf"`.
+- Scanned PDF without text: say that the pages are pictures and text recognition is needed.
+
+## Answering about a table
+Find the right sheet and rows with a small script, print only what you need, then answer with the
+numbers AND where they come from (sheet, row/column). Keep the currency and number format of the
+file.
+"""#,
+            "assets/pdf-tool.js": #"""
+// pdf-tool.js: joins, splits and turns PDF pages with macOS's own PDFKit; nothing to install.
+//   osascript -l JavaScript pdf-tool.js info   IN.pdf
+//   osascript -l JavaScript pdf-tool.js merge  OUT.pdf IN1.pdf IN2.pdf …      (pictures work too)
+//   osascript -l JavaScript pdf-tool.js pages  OUT.pdf IN.pdf 1-3,7           (keeps this order)
+//   osascript -l JavaScript pdf-tool.js rotate OUT.pdf IN.pdf 90 [1-3,7]      (90, 180 or 270)
+// OUT must not exist yet.
+ObjC.import('PDFKit'); ObjC.import('AppKit');
+
+function path(p) { return $(p).stringByStandardizingPath.js }
+function url(p) { return $.NSURL.fileURLWithPath(path(p)) }
+function open(p) {
+  const d = $.PDFDocument.alloc.initWithURL(url(p));
+  if (d.isNil()) throw new Error('cannot open as PDF: ' + p);
+  if (d.isLocked) throw new Error('needs a password: ' + p);
+  return d;
+}
+function list(spec, count) {
+  if (!spec) return Array.from({ length: count }, (_, i) => i);
+  const out = [];
+  for (const part of spec.split(',')) {
+    const m = part.trim().match(/^(\d+)(?:-(\d+)?)?$/);
+    if (!m) throw new Error('not a page range: ' + part);
+    const from = +m[1], to = m[2] ? +m[2] : part.includes('-') ? count : from;
+    if (from < 1 || to > count || from > to) throw new Error('pages ' + part + ' are not in a PDF of ' + count + ' pages');
+    for (let i = from; i <= to; i++) out.push(i - 1);
+  }
+  return out;
+}
+function save(doc, out) {
+  if ($.NSFileManager.defaultManager.fileExistsAtPath(path(out))) throw new Error('already exists: ' + out);
+  $.NSFileManager.defaultManager.createDirectoryAtURLWithIntermediateDirectoriesAttributesError(url(out).URLByDeletingLastPathComponent, true, $(), $());
+  if (!doc.writeToURL(url(out))) throw new Error('could not write: ' + out);
+  return out + ': ' + doc.pageCount + ' pages';
+}
+
+function run(argv) {
+  const [what, ...a] = argv;
+  if (what === 'info') { const d = open(a[0]); return a[0] + ': ' + d.pageCount + ' pages'; }
+  if (a.length < 2) throw new Error('usage: info IN | merge OUT IN… | pages OUT IN RANGES | rotate OUT IN DEGREES [RANGES]');
+  const result = $.PDFDocument.alloc.init;
+  if (what === 'merge') {
+    for (const p of a.slice(1)) {
+      if (/\.pdf$/i.test(p)) {
+        const d = open(p);
+        for (let i = 0; i < d.pageCount; i++) result.insertPageAtIndex(d.pageAtIndex(i).copy, result.pageCount);
+      } else {
+        const img = $.NSImage.alloc.initWithContentsOfURL(url(p));
+        if (img.isNil()) throw new Error('cannot open: ' + p);
+        result.insertPageAtIndex($.PDFPage.alloc.initWithImage(img), result.pageCount);
+      }
+    }
+  } else if (what === 'pages') {
+    const d = open(a[1]);
+    for (const i of list(a[2], d.pageCount)) result.insertPageAtIndex(d.pageAtIndex(i).copy, result.pageCount);
+  } else if (what === 'rotate') {
+    const d = open(a[1]), turn = parseInt(a[2]), which = list(a[3], d.pageCount);
+    if (![90, 180, 270].includes(turn)) throw new Error('turn by 90, 180 or 270');
+    for (let i = 0; i < d.pageCount; i++) {
+      const p = d.pageAtIndex(i).copy;
+      if (which.includes(i)) p.rotation = (p.rotation + turn) % 360;
+      result.insertPageAtIndex(p, result.pageCount);
+    }
+  } else throw new Error('unknown: ' + what);
+  return save(result, a[0]);
+}
+"""#,
+            "assets/md-to-docx.py": #"""
+#!/usr/bin/env python3
+"""md-to-docx.py — a nicely formatted Word document from Markdown or plain text.
+
+    python md-to-docx.py INPUT [OUTPUT] [--font "Calibri"] [--size 11]
+
+Headings (#…######), bullet and numbered lists (nested by indent), **bold**, *italic*,
+`code`, [links](url), > quotes, ``` code blocks ```, | tables |, --- rules.
+Plain text: the first short line becomes the title, blank lines separate paragraphs.
+OUTPUT defaults to "<name>.docx" next to the input; an existing file is never replaced
+(" 2", " 3"… is added). Needs python-docx. Prints OUTPUT=<path>.
+"""
+import os, re, sys
+
+try:
+    from docx import Document
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt, RGBColor
+except ImportError:
+    sys.exit("error: python-docx is missing: \"$MAGIC_VENV/bin/pip\" install -q python-docx")
+
+
+def free_name(path):
+    if not os.path.exists(path):
+        return path
+    stem, ext = os.path.splitext(path)
+    n = 2
+    while os.path.exists(f"{stem} {n}{ext}"):
+        n += 1
+    return f"{stem} {n}{ext}"
+
+
+INLINE = re.compile(r"(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|`[^`]+`|\[[^\]]+\]\([^)]+\))")
+
+
+def add_inline(par, text, bold=False):
+    for part in INLINE.split(text):
+        if not part:
+            continue
+        run_bold, italic, code, link = bold, False, False, None
+        if part.startswith("***") and part.endswith("***"):
+            part, run_bold, italic = part[3:-3], True, True
+        elif (part.startswith("**") and part.endswith("**")) or (part.startswith("__") and part.endswith("__")):
+            part, run_bold = part[2:-2], True
+        elif len(part) > 2 and ((part[0] == part[-1] == "*") or (part[0] == part[-1] == "_")):
+            part, italic = part[1:-1], True
+        elif part.startswith("`") and part.endswith("`"):
+            part, code = part[1:-1], True
+        elif part.startswith("[") and "](" in part:
+            label, url = part[1:].split("](", 1)
+            part, link = label, url[:-1]
+        run = par.add_run(part)
+        run.bold, run.italic = run_bold or None, italic or None
+        if code:
+            run.font.name = "Menlo"
+            run.font.size = Pt(9.5)
+        if link:
+            run.font.color.rgb = RGBColor(0x1F, 0x5F, 0xBF)
+            run.underline = True
+
+
+def shade(cell, hex_fill):
+    tcPr = cell._tc.get_or_add_tcPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), hex_fill)
+    tcPr.append(shd)
+
+
+def add_table(doc, rows):
+    cells = [[c.strip() for c in r.strip().strip("|").split("|")] for r in rows]
+    cells = [r for r in cells if not all(re.fullmatch(r":?-{2,}:?", c or "--") for c in r)]
+    if not cells:
+        return
+    width = max(len(r) for r in cells)
+    table = doc.add_table(rows=len(cells), cols=width)
+    table.style = "Table Grid"
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    for i, r in enumerate(cells):
+        for j in range(width):
+            cell = table.cell(i, j)
+            cell.text = ""
+            add_inline(cell.paragraphs[0], r[j] if j < len(r) else "", bold=(i == 0))
+            if i == 0:
+                shade(cell, "DCE6F2")
+    doc.add_paragraph()
+
+
+def hr(doc):
+    p = doc.add_paragraph()
+    pPr = p._p.get_or_add_pPr()
+    bdr = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    for k, v in (("w:val", "single"), ("w:sz", "6"), ("w:space", "1"), ("w:color", "AAAAAA")):
+        bottom.set(qn(k), v)
+    bdr.append(bottom)
+    pPr.append(bdr)
+
+
+def convert(src, dst, font, size):
+    text = open(src, encoding="utf-8", errors="replace").read().replace("\r\n", "\n")
+    doc = Document()
+    normal = doc.styles["Normal"]
+    normal.font.name = font
+    normal.font.size = Pt(size)
+    normal.element.rPr.rFonts.set(qn("w:eastAsia"), font)
+    for lvl in range(1, 4):
+        st = doc.styles[f"Heading {lvl}"]
+        st.font.name = font
+        st.font.color.rgb = RGBColor(0x1F, 0x3A, 0x5F)
+
+    is_md = src.lower().endswith((".md", ".markdown")) or re.search(r"^(#{1,6} |\s*[-*+] |\s*\d+[.)] |\|)", text, re.M)
+    lines = text.split("\n")
+    if not is_md:
+        blocks = [b.strip() for b in re.split(r"\n\s*\n", text) if b.strip()]
+        if blocks and len(blocks[0]) < 90 and "\n" not in blocks[0]:
+            doc.add_heading(blocks.pop(0), level=0)
+        for b in blocks:
+            add_inline(doc.add_paragraph(), " ".join(l.strip() for l in b.split("\n")))
+        doc.save(dst)
+        return
+
+    i, para = 0, []
+
+    def flush():
+        if para:
+            add_inline(doc.add_paragraph(), " ".join(para))
+            para.clear()
+
+    title_used = False
+    while i < len(lines):
+        line = lines[i]
+        s = line.strip()
+        if s.startswith("```"):
+            flush()
+            i += 1
+            code = []
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                code.append(lines[i])
+                i += 1
+            p = doc.add_paragraph()
+            run = p.add_run("\n".join(code))
+            run.font.name, run.font.size = "Menlo", Pt(9.5)
+            i += 1
+            continue
+        if s.startswith("|"):
+            flush()
+            rows = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                rows.append(lines[i])
+                i += 1
+            add_table(doc, rows)
+            continue
+        m = re.match(r"^(#{1,6})\s+(.*)", s)
+        if m:
+            flush()
+            level = len(m.group(1))
+            if level == 1 and not title_used:
+                doc.add_heading(m.group(2).strip("# "), level=0)
+                title_used = True
+            else:
+                doc.add_heading(m.group(2).strip("# "), level=min(level - (1 if title_used else 0), 9) or 1)
+            i += 1
+            continue
+        m = re.match(r"^(\s*)([-*+]|\d+[.)])\s+(.*)", line)
+        if m:
+            flush()
+            depth = min(len(m.group(1).replace("\t", "    ")) // 2, 2)
+            numbered = m.group(2)[0].isdigit()
+            style = ("List Number" if numbered else "List Bullet") + ("" if depth == 0 else f" {depth + 1}")
+            item = re.sub(r"^\[( |x|X)\]\s+", lambda k: "☑ " if k.group(1).lower() == "x" else "☐ ", m.group(3))
+            add_inline(doc.add_paragraph(style=style), item)
+            i += 1
+            continue
+        if re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", s):
+            flush()
+            hr(doc)
+            i += 1
+            continue
+        if s.startswith(">"):
+            flush()
+            p = doc.add_paragraph(style="Intense Quote")
+            add_inline(p, s.lstrip("> "))
+            i += 1
+            continue
+        if not s:
+            flush()
+        else:
+            para.append(s)
+        i += 1
+    flush()
+    doc.save(dst)
+
+
+def main():
+    args = sys.argv[1:]
+    font, size, pos = "Calibri", 11.0, []
+    k = 0
+    while k < len(args):
+        if args[k] == "--font" and k + 1 < len(args):
+            font, k = args[k + 1], k + 2
+        elif args[k] == "--size" and k + 1 < len(args):
+            size, k = float(args[k + 1]), k + 2
+        else:
+            pos.append(args[k])
+            k += 1
+    if not pos or not os.path.isfile(pos[0]):
+        sys.exit(__doc__)
+    src = os.path.abspath(pos[0])
+    dst = pos[1] if len(pos) > 1 else os.path.splitext(src)[0] + ".docx"
+    dst = free_name(os.path.abspath(dst))
+    convert(src, dst, font, size)
+    print(f"OUTPUT={dst}")
+
+
+if __name__ == "__main__":
+    main()
+"""#,
+        ]),
+    ]
+}

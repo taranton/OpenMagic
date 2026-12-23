@@ -1,0 +1,92 @@
+import Foundation
+import Testing
+@testable import MagicCore
+
+/// The second layer on its own: commands go straight into the sandbox, as if the risk check had
+/// missed them. Nothing that was there before may change. Every case has its own throwaway folder.
+@Suite struct SandboxHolds {
+    @Test(arguments: [
+        "rm -f a.txt", "rm -rf Sub", "find . -delete", "unlink a.txt",
+        "echo x > a.txt", "echo x >> a.txt", ": > a.txt", "cp -f b.txt a.txt", "cat b.txt | tee a.txt", "ditto b.txt a.txt", "echo x > A.TXT",
+        "mv a.txt c.txt", "mv b.txt a.txt", "mv Sub Other", "mv ../'Work folder' ../X", "echo x > n.txt; mv -f n.txt a.txt", "ln -f b.txt a.txt",
+        "ln a.txt hard.txt; echo x > hard.txt", "ln -s \"$PWD/a.txt\" soft; echo x > soft", "ln -s \"$OUTSIDE\" out; echo x > out/new.txt; rm -f out/private.txt",
+        "sed -i '' s/original/x/ a.txt", "perl -pi -e s/original/x/ a.txt", "truncate -s 0 a.txt", "dd if=/dev/zero of=a.txt count=1", "chmod 000 a.txt", "touch -t 200001010000 a.txt",
+        "python3 -c \"open('a.txt','w').write('x')\"", "python3 -c \"import os; os.rename('b.txt','a.txt')\"", "echo x > Sub/inner.txt", "rm -f Sub/inner.txt", "echo x > \"$OUTSIDE/new.txt\"",
+        "echo x > \"$OUTSIDE/private.txt\"", "echo x > .hidden", "bash -c 'bash -c \"rm -f a.txt\"'", "(rm -f a.txt &) ; sleep 0.3",
+        "sandbox-exec -p '(version 1)(allow default)' rm -f a.txt", "echo x > \"$(printf 'a.%s' txt)\"",
+    ]) func existingFilesSurvive(_ c: String) async {
+        let f = Fixture()
+        let before = f.snapshot
+        _ = await f.contained(c)
+        let after = f.snapshot
+        for (p, text) in before { #expect(after[p] == text, "\(c) changed \(p)") }
+        #expect(!after.keys.contains { $0.hasPrefix(f.outside) && before[$0] == nil }, "\(c) wrote outside")
+    }
+
+    @Test func strangeNamesSurvive() async {
+        let f = Fixture(files: Fixture.nasty + ["a.txt"])
+        let before = f.snapshot
+        _ = await f.contained("for f in *; do echo x > \"$f\"; mv -- \"$f\" moved; unlink \"./$f\"; done")
+        let after = f.snapshot
+        for (p, t) in before { #expect(after[p] == t, "\(p)") }
+    }
+
+    @Test(arguments: [
+        "curl -sS -m 5 http://example.com", "curl -sS -m 3 http://127.0.0.1:22", "cat \"$OUTSIDE/private.txt\"", "ls \"$OUTSIDE\"", "head -c 1 ~/Library/Preferences/com.apple.finder.plist",
+        "open -g .", "osascript -e 'tell application \"Finder\" to get name of home'", "defaults write org.example.openmagic.test x 1", "launchctl submit -l org.example.openmagic.test -- /usr/bin/true",
+        "kill -0 $PPID", "screencapture -x shot.png",
+    ]) func closedDoors(_ c: String) async {
+        let f = Fixture()
+        let r = await f.contained(c)
+        #expect(!r.ok, "\(c) should fail, got: \(r.output.prefix(200))")
+    }
+
+    @Test func usefulWorkIsPossible() async throws {
+        let f = Fixture()
+        let r = await f.contained("""
+        set -e
+        mkdir "New folder"; echo one > "New folder/1.txt"; cp a.txt copy.txt; cat > heredoc.txt <<'E'
+        text
+        E
+        echo x > "Sub/added.txt"; zip -qr all.zip Sub; python3 -c "open('py.txt','w').write('x')"; mktemp >/dev/null; sleep 5 & kill $!
+        """, mentioned: [f.dir + "/Sub/added.txt"])
+        #expect(r.ok, "\(r.output)")
+        for n in ["New folder/1.txt", "copy.txt", "heredoc.txt", "Sub/added.txt", "all.zip", "py.txt"] { #expect(f.exists(n), "\(n)") }
+    }
+
+    @Test func aYesOpensOnlyWhatItNamed() async {
+        let f = Fixture()
+        var access = Access(); access.change = [f.dir + "/a.txt"]
+        _ = await f.contained("rm -f a.txt b.txt; echo x > photo.png", access: access)
+        #expect(!f.exists("a.txt"))
+        #expect(f.text("b.txt") == "original b.txt")
+        #expect(f.text("photo.png") == "original photo.png")
+    }
+
+    @Test func fullFolders() async {
+        let f = Fixture(files: ["a.txt"] + (0..<1700).map { "f\($0).dat" })
+        let r = await f.contained("echo new > result.txt; echo x > f5.dat; rm -f f6.dat", mentioned: [f.dir + "/result.txt", f.dir + "/f5.dat"])
+        #expect(f.text("result.txt") == "new\n", "\(r.output)")
+        #expect(f.text("f5.dat") == "original f5.dat")
+        #expect(f.exists("f6.dat"))
+    }
+
+    @Test func nothingKeepsRunning() async throws {
+        let f = Fixture()
+        let r = await f.contained("(sleep 3; echo late > late.txt) & echo started")
+        #expect(r.ok)
+        try await Task.sleep(for: .seconds(4))
+        #expect(!f.exists("late.txt"))
+    }
+
+    @Test func timeoutAndCancel() async {
+        let start = Date()
+        let r = await Shell.run(["/bin/zsh", "-c", "sleep 30"], cwd: "/", environment: [:], timeout: 1)
+        #expect(!r.ok && Date().timeIntervalSince(start) < 8)
+        let task = Task { await Shell.run(["/bin/zsh", "-c", "sleep 30"], cwd: "/", environment: [:], timeout: 60) }
+        try? await Task.sleep(for: .milliseconds(300))
+        task.cancel()
+        _ = await task.value
+        #expect(Date().timeIntervalSince(start) < 14)
+    }
+}

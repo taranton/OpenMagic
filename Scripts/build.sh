@@ -13,7 +13,7 @@ VERSION="${VERSION:-0.1.0}"
 args=(-c release --product OpenMagic)
 [[ -n "${UNIVERSAL:-}" ]] && args+=(--arch arm64 --arch x86_64)
 [[ -n "${DEVHOOKS:-}" ]] && args+=(--scratch-path .build/dev -Xswiftc -DDEVHOOKS)
-swift build "${args[@]}" 2>&1 | grep -E "error|warning: |Build" || true
+log="$(swift build "${args[@]}" 2>&1)" || { print -r -- "$log" | grep -E "error" || print -r -- "$log"; exit 1; }
 BIN="$(swift build "${args[@]}" --show-bin-path)/OpenMagic"
 
 APP="build/$NAME.app"

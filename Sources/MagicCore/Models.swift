@@ -102,7 +102,10 @@ public enum ModelError: LocalizedError, Sendable {
     }
 }
 
-public struct ModelInfo: Sendable, Identifiable, Hashable { public var id: String; public var name: String }
+public struct ModelInfo: Sendable, Identifiable, Hashable {
+    public var id: String, name: String
+    public init(id: String, name: String) { self.id = id; self.name = name }
+}
 
 // MARK: - Conversations
 

@@ -53,7 +53,7 @@ import Testing
         "command -v ffmpeg ffprobe", "[ -f a.txt ] && echo yes", "echo 'rm a.txt'", "echo \"please rm -rf /\"", "grep 'rm -rf' a.txt", "sed -n 1,5p a.txt", "sed 's/w/e/' a.txt", "awk '{print $1}' a.txt",
         "sort a.txt | uniq -c", "sort -k2 -t, a.txt", "rm \"$MAGIC_TMP/x\"", "echo x > \"$MAGIC_TMP/list.txt\"", "cat > \"$MAGIC_TMP/x.py\" <<'E'\nprint(1)\nE",
         "python3 -c 'print(1)'", "python3 -c \"open('new.txt','w').write('x')\"", "python3 -c \"print(open('a.txt').read())\"",
-        "bash \"$MAGIC_SKILLS/video-audio/assets/fit-to-size.sh\" video.mp4 10", "[ -x \"$MAGIC_VENV/bin/python\" ] || python3 -m venv \"$MAGIC_VENV\"", "\"$MAGIC_VENV/bin/pip\" install -q pypdf",
+        "bash \"$MAGIC_SKILLS/video-audio/assets/fit-to-size.sh\" video.mp4 10", "bash \"$MAGIC_SKILLS/images/assets/fit-image.sh\" photo.png 3", "[ -x \"$MAGIC_VENV/bin/python\" ] || python3 -m venv \"$MAGIC_VENV\"", "\"$MAGIC_VENV/bin/pip\" install -q pypdf",
         "osascript -l JavaScript \"$MAGIC_SKILLS/documents/assets/pdf-tool.js\" merge new.pdf a.pdf b.pdf", "sips -g pixelWidth photo.png", "exiftool photo.png", "defaults read com.apple.finder", "brew list", "date; pwd; whoami",
     ]
 

@@ -26,7 +26,16 @@ public actor Agent {
         public var event: @Sendable (Event) -> Void
         public init(ask: @escaping @Sendable (Question) async -> Bool, event: @escaping @Sendable (Event) -> Void) { self.ask = ask; self.event = event }
     }
-    public struct Outcome: Sendable { public var reply: String; public var problem: String? }
+    /// A file or folder the task made, or a picked file it changed.
+    public struct Made: Sendable, Equatable {
+        public var url: URL
+        public var size: Int64
+        /// Size of the one picked file before the task.
+        public var before: Int64?
+        /// The picked file this could take the place of.
+        public var replaces: URL?
+    }
+    public struct Outcome: Sendable { public var reply: String; public var problem: String?; public var made: [Made] = [] }
 
     private let workspace: Workspace
     private let connection: Connection
@@ -40,6 +49,11 @@ public actor Agent {
     private var declined = Set<String>()
     private var trustedPrograms = Set<String>()
     private let maxSteps = 60
+    /// What appeared in the folders while the commands of this round ran.
+    private var appeared: [String] = []
+    private var sizes: [String: Int64] = [:]
+    private var stamps: [String: String] = [:]
+    private var aside = ""
 
     public init(items: [URL], workspace: Workspace, connection: Connection, language: String, handlers: Handlers) {
         self.items = items; self.workspace = workspace; self.connection = connection; self.handlers = handlers
@@ -55,6 +69,55 @@ public actor Agent {
     // MARK: Conversation
 
     public func run(_ text: String) async throws -> Outcome {
+        appeared = []
+        for u in items.prefix(500) { sizes[u.path] = Paths.kind(u.path) == .folder ? nil : Paths.size(u.path); stamps[u.path] = Self.stamp(u.path) }
+        var out = try await converse(text)
+        out.made = made()
+        return out
+    }
+
+    private func names() -> Set<String> {
+        Set(scope.folders.flatMap { f in Paths.entries(f).filter { !$0.hasPrefix(".") }.map { f + "/" + $0 } })
+    }
+
+    private func made() -> [Made] {
+        var seen = Set<String>()
+        let changed = items.map(\.path).filter { stamps[$0] != nil && Self.stamp($0) != nil && Self.stamp($0) != stamps[$0] }
+        var paths = (changed + appeared).filter { Paths.kind($0) != nil && seen.insert(Paths.canonical($0)).inserted }
+        paths = paths.filter { p in !paths.contains { $0 != p && Paths.isInside(p, $0) } }
+        let only = items.count == 1 ? items[0] : nil
+        return paths.map { p in
+            let u = URL(fileURLWithPath: p), folder = Paths.kind(p) == .folder
+            func type(_ u: URL) -> String { let e = u.pathExtension.lowercased(); return e == "jpeg" ? "jpg" : e }
+            let same = only.map { !folder && Paths.kind($0.path) != .folder && type($0) == type(u) } ?? false
+            var m = Made(url: u, size: folder ? 0 : Paths.size(p), before: same ? only.flatMap { sizes[$0.path] } : nil, replaces: nil)
+            if same, paths.count == 1, let only, Paths.canonical(only.path) != Paths.canonical(p), Paths.kind(only.path) != nil { m.replaces = only }
+            return m
+        }
+    }
+
+    /// The panel's "Replace the original": asks like any other step, keeps the earlier version in
+    /// the Trash, and runs in the same sandbox. Returns what went wrong, or nil.
+    public func replace(_ original: URL, with result: URL) async -> String? {
+        let from = result.path, to = original.path
+        guard items.contains(original), Paths.kind(from) != nil, Paths.kind(to) != nil else { return "The file is no longer there." }
+        let reasons = [Risk.Reason(.overwrite, "replaces \(Risk.names([to]))", targets: [to]), Risk.Reason(.move, "moves \(Risk.names([from]))", targets: [from])]
+        let access = Access(reasons: reasons, scope: scope)
+        // The button can be pressed again after a no.
+        guard await approve(reasons, access: access, details: "\(from) → \(to)", again: true) else { return "The original was not replaced." }
+        var backup = Backup(root: workspace.backups)
+        backup.save(access)
+        let r = await Shell.run(["/bin/mv", "-f", from, to], profile: Sandbox.profile(scope: scope, access: access, mentioned: [from, to]),
+                                cwd: "/", environment: environment(), timeout: 120)
+        report(backup.finish())
+        guard r.ok else { return "The original could not be replaced: \(r.output)" }
+        aside = "(Meanwhile the user replaced the original \(jsonString([to])) with your result \(jsonString([from])); the result now has the original's name.)\n\n"
+        return nil
+    }
+
+    private func converse(_ words: String) async throws -> Outcome {
+        let text = aside + words
+        aside = ""
         if let chat { await chat.add(user: text) } else {
             let c = Models.conversation(connection, system: Self.rules + skillsBlock(), tools: Self.tools)
             await c.add(user: firstMessage(text))
@@ -80,7 +143,9 @@ public actor Agent {
             var results: [ToolResult] = []
             for call in turn.calls {
                 try Task.checkCancellation()
+                let there = names()
                 let (step, forModel) = await perform(call)
+                appeared += names().subtracting(there).sorted { $0.localizedStandardCompare($1) == .orderedAscending } + scope.ownResults.sorted().filter { !there.contains($0) }
                 try Task.checkCancellation()
                 handlers.event(.step(step))
                 let this = call.name + call.arguments + forModel
@@ -137,8 +202,9 @@ public actor Agent {
     results. Give every result a new name. Never delete, move, rename or overwrite the originals \
     unless the user asked for exactly that. If nothing needs to change, just say so.
     - For video and sound, pictures, documents, tables and PDF: open the matching skill first \
-    (open_skill). The two most common recipes, ready to run:
+    (open_skill). The most common recipes, ready to run:
       video under a size: bash "$MAGIC_SKILLS/video-audio/assets/fit-to-size.sh" "IN" MB
+      picture under a size: bash "$MAGIC_SKILLS/images/assets/fit-image.sh" "IN" MB
       Markdown or text into a Word file: "$MAGIC_VENV/bin/python" "$MAGIC_SKILLS/documents/assets/md-to-docx.py" "IN" \
     (needs the environment and python-docx).
     - Prefer what needs no installation: macOS's own tools (sips, textutil, afconvert, mdls) and Python \
@@ -449,12 +515,12 @@ public actor Agent {
         return await approve(reasons, access: access, details: path) ? access : nil
     }
 
-    private func approve(_ reasons: [Risk.Reason], access: Access, details: String) async -> Bool {
+    private func approve(_ reasons: [Risk.Reason], access: Access, details: String, again: Bool = false) async -> Bool {
         let open = reasons.filter { !($0.kind == .program && !$0.subject.isEmpty && trustedPrograms.contains($0.subject)) }
         if open.isEmpty { return true }
-        if declined.contains(details) || Task.isCancelled { return false }
+        if declined.contains(details) && !again || Task.isCancelled { return false }
         handlers.event(.activity(.waiting))
-        let q = Question(reasons: reasons, access: access, canSave: Backup.canSave(access, root: workspace.backups), phrases: phrases, folder: cwd, details: details)
+        let q = Question(reasons: reasons, access: access, canSave: Backup.canSave(access, root: workspace.backups), phrases: phrases, folder: cwd, details: details, explain: !again)
         let yes = await handlers.ask(q) && !Task.isCancelled
         handlers.event(.answered(yes))
         if yes { trustedPrograms.formUnion(reasons.filter { $0.kind == .program && !$0.subject.isEmpty }.map(\.subject)) }

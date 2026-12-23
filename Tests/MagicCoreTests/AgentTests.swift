@@ -61,6 +61,22 @@ import TestSupport
         #expect(f.trashed == ["renamed.txt"])
     }
 
+    /// The bundled script, in the sandbox and without a question, on a picture of random dots.
+    @Test func pictureUnderASize() async throws {
+        let f = Fixture()
+        let side = 700
+        var bmp = Data("P6 \(side) \(side) 255\n".utf8)
+        bmp.append(contentsOf: (0..<side * side * 3).map { _ in UInt8.random(in: 0...255) })
+        try bmp.write(to: URL(fileURLWithPath: f.dir + "/-noise it's.ppm"))
+        let (a, asked) = f.agent(false)
+        #expect(await a.command("sips -s format jpeg -s formatOptions 100 './-noise it'\\''s.ppm' --out './-noise.jpg'").step.ok)
+        let r = await a.command("bash \"$MAGIC_SKILLS/images/assets/fit-image.sh\" -noise.jpg 0.2")
+        let size = Paths.size(f.dir + "/-noise (under 0.2 MB).jpg")
+        #expect(r.step.ok && size > 50_000 && size <= 200_000, "\(size) \(r.forModel)")
+        #expect(await !a.command("bash \"$MAGIC_SKILLS/images/assets/fit-image.sh\" a.txt 0.000001").step.ok)
+        #expect(asked.all.isEmpty && f.text("a.txt") == "original a.txt")
+    }
+
     @Test func ownResultsMayBeRedone() async {
         let f = Fixture()
         let (a, asked) = f.agent(false)

@@ -583,10 +583,50 @@ struct MagicPanelView: View {
             case .note(_, let text):
                 Text(text).font(.system(size: 11)).foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .center)
+            case .made(let id, let all):
+                madeCard(id, all)
             case .step, .decision:
                 EmptyView()
             }
         }
+    }
+
+    /// What came out: the files themselves, so nobody has to look for them.
+    private func madeCard(_ id: UUID, _ all: [Agent.Made]) -> some View {
+        let ph = controller.phrases
+        func mb(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+        return VStack(alignment: .leading, spacing: 9) {
+            ForEach(Array(all.prefix(4).enumerated()), id: \.offset) { _, m in
+                HStack(spacing: 10) {
+                    FileThumb(url: m.url, size: 38)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: m.url.lastPathComponent).font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                        if m.size > 0 {
+                            Text(verbatim: m.before.map { mb($0) + " → " + mb(m.size) } ?? mb(m.size))
+                                .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .help(m.url.path)
+            }
+            if all.count > 4 {
+                Text(ph[.more].replacingOccurrences(of: "%d", with: String(all.count - 4))).font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+            if all.contains(where: { $0.replaces != nil }) {
+                Text(ph[.original]).font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Button(ph[.show]) { NSWorkspace.shared.activateFileViewerSelecting(all.map(\.url)) }
+                if let m = all.first(where: { $0.replaces != nil }) {
+                    Button(ph[.replace] + "…") { controller.replaceOriginal(m, in: id) }.disabled(controller.phase != .finished)
+                }
+            }
+            .controlSize(.small)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.045)))
     }
 
     private func stepIcon(_ t: Agent.Step) -> String {

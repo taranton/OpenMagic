@@ -26,6 +26,7 @@ public struct Phrases: Sendable {
         case trash, noUndo, partial, contained, unlimited
         case working, waiting, steps, hide
         case look, learn, tools, helper, video, images, document, files, save
+        case show, replace, original
     }
 
     public subscript(_ k: Key) -> String { Self.table[k]![column] }
@@ -79,6 +80,9 @@ public struct Phrases: Sendable {
         .document: ["Making the document", "Роблю документ", "Делаю документ", "Tworzę dokument", "Dokument erstellen", "Création du document", "Creando el documento", "Creo il documento"],
         .files: ["Working on the files", "Працюю з файлами", "Работаю с файлами", "Pracuję na plikach", "Dateien bearbeiten", "Travail sur les fichiers", "Trabajando con los archivos", "Lavoro sui file"],
         .save: ["Saving the result", "Зберігаю результат", "Сохраняю результат", "Zapisuję wynik", "Ergebnis sichern", "Enregistrement du résultat", "Guardando el resultado", "Salvo il risultato"],
+        .show: ["Show in Finder", "Показати у Finder", "Показать в Finder", "Pokaż w Finderze", "Im Finder zeigen", "Afficher dans le Finder", "Mostrar en el Finder", "Mostra nel Finder"],
+        .replace: ["Replace the original", "Замінити оригінал", "Заменить оригинал", "Zastąp oryginał", "Original ersetzen", "Remplacer l'original", "Reemplazar el original", "Sostituisci l'originale"],
+        .original: ["New file. The original is unchanged.", "Новий файл. Оригінал не змінено.", "Новый файл. Оригинал не изменён.", "Nowy plik. Oryginał bez zmian.", "Neue Datei. Das Original ist unverändert.", "Nouveau fichier. L'original est inchangé.", "Archivo nuevo. El original no ha cambiado.", "Nuovo file. L'originale è invariato."],
     ]
 
     private static let facts: [Risk.Kind: (known: [String], unknown: [String])] = [
@@ -122,8 +126,10 @@ public struct Question: Sendable, Identifiable {
     public let undo: String
     /// The exact command or path.
     public let details: String
+    /// Worth a second opinion from the model; not for the app's own buttons.
+    public let explain: Bool
 
-    init(reasons: [Risk.Reason], access: Access, canSave: Bool, phrases: Phrases, folder: String = "", details: String) {
+    init(reasons: [Risk.Reason], access: Access, canSave: Bool, phrases: Phrases, folder: String = "", details: String, explain: Bool = true) {
         var seen = Set<String>()
         // The gravest first.
         facts = reasons.sorted { Self.rank($0.kind) < Self.rank($1.kind) }.map { phrases.fact($0, in: folder) }.filter { seen.insert($0).inserted }
@@ -135,6 +141,7 @@ public struct Question: Sendable, Identifiable {
         else if kinds.contains(.program) { undo = phrases[.contained] }
         else { undo = "" }
         self.details = details
+        self.explain = explain
     }
 
     private static func rank(_ k: Risk.Kind) -> Int { Risk.Kind.allCases.firstIndex(of: k) ?? 0 }
@@ -154,7 +161,7 @@ public enum Activity {
         func has(_ re: String) -> Bool { d.range(of: re, options: .regularExpression) != nil }
         if has(#"<<\s*['"]?\w+"#), has(#"magic_(tmp|tools)"#), !has(#"\n(.*/)?(python|bash|node)\S* "#) { return .helper }
         if has(#"\b(ffmpeg|fit-to-size|afconvert|avconvert|sox|lame)\b"#) { return .video }
-        if has(#"\b(sips|cwebp|magick|mogrify|heif-enc|avifenc)\b"#) { return .images }
+        if has(#"\b(sips|fit-image|cwebp|magick|mogrify|heif-enc|avifenc)\b"#) { return .images }
         if has(#"\b(textutil|pandoc|soffice|qpdf|pypdf|md-to-docx|openpyxl)\b|\.(docx|xlsx|pdf)\b"#), !has(#"^\s*(ls|file|mdls|stat)\b"#) { return .document }
         if has(#"^\s*(cd [^;&]*(&&|;)\s*)?(ffprobe|ls|cat|file|mdls|stat|du|command|wc|head|tail|exiftool|find)\b"#) { return .look }
         return .files

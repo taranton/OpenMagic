@@ -43,6 +43,7 @@ let agent = Agent(items: files, workspace: workspace, connection: connection, la
 let start = Date()
 do {
     let out = try await agent.run(opts["task"] ?? "")
+    for m in out.made { print("📄 \(m.url.lastPathComponent) \(m.before.map { "\($0) → " } ?? "")\(m.size)\(m.replaces == nil ? "" : " (can replace the original)")") }
     print("\n\(out.reply)\n\(out.problem.map { "problem: \($0)\n" } ?? "")(\(Int(Date().timeIntervalSince(start))) s)")
 } catch { print("failed: \(error.localizedDescription)") }
 await agent.close()

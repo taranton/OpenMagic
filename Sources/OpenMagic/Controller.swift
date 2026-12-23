@@ -10,9 +10,9 @@ final class Controller: ObservableObject {
     enum Phase: Equatable { case compose, running, finished }
 
     enum Entry: Identifiable {
-        case user(UUID, String), step(UUID, Agent.Step), reply(UUID, String), note(UUID, String), decision(UUID, Bool)
+        case user(UUID, String), step(UUID, Agent.Step), reply(UUID, String), note(UUID, String), decision(UUID, Bool), made(UUID, [Agent.Made])
         var id: UUID {
-            switch self { case .user(let i, _), .step(let i, _), .reply(let i, _), .note(let i, _), .decision(let i, _): return i }
+            switch self { case .user(let i, _), .step(let i, _), .reply(let i, _), .note(let i, _), .decision(let i, _), .made(let i, _): return i }
         }
     }
 
@@ -154,10 +154,10 @@ final class Controller: ObservableObject {
             event: { e in DispatchQueue.main.async { self.handle(e, task: id) } }))
         self.agent = agent
         task = Task {
-            var reply = "", problem: String?
+            var reply = "", problem: String?, made: [Agent.Made] = []
             do {
                 let out = try await agent.run(text)
-                reply = out.reply; problem = out.problem
+                reply = out.reply; problem = out.problem; made = out.made
             } catch is CancellationError { return } catch { problem = error.localizedDescription }
             guard !Task.isCancelled, id == taskID else { return }
             // Steps arrive through the main queue; let the last of them in first.
@@ -165,6 +165,7 @@ final class Controller: ObservableObject {
             if !reply.isEmpty { entries.append(.reply(UUID(), reply)) }
             if let problem { entries.append(.note(UUID(), problem)) }
             else if reply.isEmpty { entries.append(.note(UUID(), "The assistant gave no answer.")) }
+            if !made.isEmpty { entries.append(.made(UUID(), made)) }
             finish(reply: reply.isEmpty ? problem ?? "" : reply, ok: problem == nil && !reply.isEmpty)
             panel?.reveal(focus: false)
         }
@@ -174,6 +175,26 @@ final class Controller: ObservableObject {
         phase = .finished; status = ""; task = nil
         guard !commands.isEmpty else { return }
         library.record(HistoryItem(id: taskID, date: Date(), files: files.map(\.path), commands: commands, reply: reply, ok: ok, steps: steps))
+    }
+
+    /// The button under a result. The question card comes first, as for any other step.
+    func replaceOriginal(_ m: Agent.Made, in entry: UUID) {
+        guard phase == .finished, let agent, let original = m.replaces else { return }
+        phase = .running
+        status = phrases[.working]
+        let id = taskID
+        task = Task {
+            let problem = await agent.replace(original, with: m.url)
+            guard !Task.isCancelled, id == taskID else { return }
+            await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+            if let problem { entries.append(.note(UUID(), problem)) }
+            else if let i = entries.firstIndex(where: { $0.id == entry }), case .made(_, var all) = entries[i], let k = all.firstIndex(of: m) {
+                all[k].url = original; all[k].replaces = nil
+                entries[i] = .made(entry, all)
+            }
+            phase = .finished; status = ""; task = nil
+            panel?.reveal(focus: false)
+        }
     }
 
     func stop() {
@@ -210,6 +231,7 @@ final class Controller: ObservableObject {
                 c.resume(returning: yes)
             }
             panel?.reveal(focus: true)
+            guard q.explain else { return }
             let connection = settings.connection, language = settings.languageCode
             Task {
                 let text = await Agent.explain(q, connection: connection, language: language)

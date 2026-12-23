@@ -256,6 +256,10 @@ version goes to the Trash).
 - WebP: `cwebp -q 82 -metadata icc "IN" -o "OUT.webp"` (or Pillow, above); lossless for graphics: `cwebp -lossless`.
 - AVIF (smallest, modern browsers): `sips -s format avif -s formatOptions 70 "IN" --out "OUT.avif"`.
 
+## Under a size ("to 3 MB")
+`bash "$MAGIC_SKILLS/images/assets/fit-image.sh" "IN" 3` saves a copy "IN (under 3 MB).jpg" next to the original at the
+best quality that fits, and prints its size. One command, no trying out of qualities by hand. A bit below the limit is fine.
+
 ## Resize / shrink
 - Longest side to N pixels, keeps proportions: `mkdir -p "Small" && sips -Z 2048 "IN" --out "Small/IN"`.
 - Exact width: `sips --resampleWidth 1600 "IN" --out …`; exact height: `--resampleHeight`. Use ONE of these or
@@ -281,6 +285,91 @@ One page per image, quick: `sips -s format pdf "IN" --out "OUT.pdf"`.
 ## Many files
 zsh globs: `*.(jpg|jpeg|JPG|JPEG)`; recursive `**/*.heic`. Count first (`ls … | wc -l`), and say in
 the reply how many were converted and where they went.
+"""#,
+            "assets/fit-image.sh": #"""
+#!/bin/bash
+# fit-image.sh — save a copy of a picture just under a size limit: first by quality, and only
+# when that would show, by fewer pixels as well.
+#
+#   fit-image.sh INPUT TARGET_MB [OUTPUT]
+#
+#   TARGET_MB  the limit in megabytes as Finder shows them (1 MB = 1,000,000 bytes); 0.5 is fine
+#   OUTPUT     optional; default: "<name> (under N MB).<ext>" next to the input.
+#              An existing file is never replaced: a free name is picked instead.
+#
+# JPEG, HEIC and AVIF keep their format; PNG with transparency stays PNG; all else becomes JPEG.
+# Prints one summary line at the end: OUTPUT=…  SIZE_MB=…  PIXELS=…  QUALITY=…
+set -euo pipefail
+export LC_ALL=C
+
+in="${1:-}"; target="${2:-}"; out="${3:-}"
+[ -n "$in" ] && [ -n "$target" ] || { echo "usage: fit-image.sh INPUT TARGET_MB [OUTPUT]" >&2; exit 2; }
+[ -f "$in" ] || { echo "error: no such file: $in" >&2; exit 2; }
+limit=$(awk -v mb="$target" 'BEGIN{printf "%d", mb*1000000}')
+[ "$limit" -gt 0 ] || { echo "error: TARGET_MB must be a number of megabytes, for example 3 or 0.5" >&2; exit 2; }
+case "$in" in /*) ;; *) in="$PWD/$in" ;; esac              # a name may start with a dash
+case "$out" in ''|/*) ;; *) out="$PWD/$out" ;; esac
+in_bytes=$(stat -f %z "$in")
+
+prop() { sips -g "$1" "$2" 2>/dev/null | awk -v k="$1:" '$1 == k {print $2}'; }
+w=$(prop pixelWidth "$in"); h=$(prop pixelHeight "$in")
+case "$w$h" in ''|*[!0-9]*) echo "error: this file cannot be read as a picture" >&2; exit 4 ;; esac
+if [ "$in_bytes" -le "$limit" ]; then
+  echo "note: the picture is already under ${target} MB ($(awk -v b="$in_bytes" 'BEGIN{printf "%.2f", b/1000000}') MB); nothing to do." >&2
+  exit 6
+fi
+
+case "$(prop format "$in")" in
+  jpeg) fmt=jpeg; ext=jpg ;;
+  heic) fmt=heic; ext=heic ;;
+  avif) fmt=avif; ext=avif ;;
+  png) if [ "$(prop hasAlpha "$in")" = yes ]; then fmt=png; ext=png; else fmt=jpeg; ext=jpg; fi ;;
+  *) fmt=jpeg; ext=jpg ;;
+esac
+name=$(basename "$in"); stem="${name%.*}"
+if [ "$fmt" = jpeg ]; then case "$name" in *.jpeg|*.JPEG|*.JPG) ext="${name##*.}" ;; esac; fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/fitimage.XXXXXX"); trap 'rm -rf "$work"' EXIT
+long=$w; [ "$h" -gt "$w" ] && long=$h
+best=""; best_q=""
+
+try() {   # $1 = longest side, $2 = quality; true when the result fits
+  local args=(-s format "$fmt")
+  [ "$fmt" != png ] && args+=(-s formatOptions "$2")
+  [ "$1" -lt "$long" ] && args+=(-Z "$1")
+  sips "${args[@]}" "$in" --out "$work/try.$ext" >/dev/null 2>&1 || { echo "error: the picture could not be converted" >&2; exit 5; }
+  if [ "$(stat -f %z "$work/try.$ext")" -le "$limit" ]; then
+    mv -f "$work/try.$ext" "$work/best.$ext"; best="$work/best.$ext"; best_q=$2; return 0
+  fi
+  return 1
+}
+
+side=$long
+while :; do
+  if [ "$fmt" = png ]; then
+    try "$side" - && break
+  elif try "$side" 60; then
+    lo=60; hi=100                       # the best quality that still fits
+    while [ $((hi - lo)) -gt 1 ]; do
+      mid=$(((lo + hi) / 2))
+      if try "$side" "$mid"; then lo=$mid; else hi=$mid; fi
+    done
+    break
+  fi
+  side=$((side * 82 / 100))
+  [ "$side" -ge 64 ] || { echo "error: ${target} MB is too small for this picture" >&2; exit 5; }
+done
+
+[ -n "$out" ] || out="$(dirname "$in")/$stem (under ${target} MB).$ext"
+if [ -e "$out" ]; then
+  o_stem="${out%.*}"; o_ext="${out##*.}"; n=2
+  while [ -e "$o_stem $n.$o_ext" ]; do n=$((n+1)); done
+  out="$o_stem $n.$o_ext"
+fi
+mv -n "$best" "$out"
+[ -e "$out" ] || { echo "error: could not save $out" >&2; exit 7; }
+printf 'OUTPUT=%s  SIZE_MB=%s  PIXELS=%sx%s (was %sx%s)  QUALITY=%s\n' "$out" \
+  "$(awk -v b="$(stat -f %z "$out")" 'BEGIN{printf "%.2f", b/1000000}')" "$(prop pixelWidth "$out")" "$(prop pixelHeight "$out")" "$w" "$h" "$best_q"
 """#,
         ]),
         Bundled(name: "documents", files: [

@@ -15,6 +15,8 @@ enum DevHooks {
                 case "open": c.open(files: parts.dropFirst().map { URL(fileURLWithPath: $0) })
                 case "selection": HotKey.shared.action()
                 case "send": c.input = parts.dropFirst().joined(separator: "\n"); c.send()
+                case "replace":
+                    for case .made(let id, let all) in c.entries { if let m = all.first(where: { $0.replaces != nil }) { c.replaceOriginal(m, in: id); break } }
                 case "history": c.showingHistory.toggle()
                 case "settings": SettingsWindow.show()
                 default: break

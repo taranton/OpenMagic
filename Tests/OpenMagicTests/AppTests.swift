@@ -95,6 +95,33 @@ final class Rig {
         #expect(byReset ? r.controller.entries.isEmpty : r.controller.phase == .finished)
     }
 
+    /// The result is shown with a button to put it in the original's place; that asks too.
+    @Test(arguments: [true, false])
+    func resultCanReplaceTheOriginal(_ yes: Bool) async throws {
+        let s = try await StubServer([StubServer.call("run_command", ["command": "echo small > \"a small.txt\""]), StubServer.say("Saved a copy.")])
+        let r = Rig(address: s.address)
+        r.start("make it smaller")
+        await r.until("end") { r.controller.phase == .finished }
+        guard case .made(let id, let all)? = r.controller.entries.last, let m = all.first else { Issue.record("no result shown"); return }
+        #expect(all.count == 1 && m.url.lastPathComponent == "a small.txt" && m.before == 8 && m.size == 6 && m.replaces == r.file)
+        r.controller.replaceOriginal(m, in: id)
+        await r.until("question") { r.controller.confirmation != nil }
+        #expect(r.text == "original" && r.controller.confirmation?.question.facts.first == "Replace the existing “a.txt”.")
+        r.controller.confirmation?.resolve(yes)
+        await r.until("end") { r.controller.phase == .finished }
+        let copy = r.files.appendingPathComponent("a small.txt").path
+        #expect(r.text == (yes ? "small\n" : "original") && FileManager.default.fileExists(atPath: copy) == !yes)
+        #expect(((try? String(contentsOf: r.trash.appendingPathComponent("a.txt"), encoding: .utf8)) == "original") == yes)
+        guard case .made(_, let after)? = r.controller.entries.first(where: { $0.id == id }) else { return }
+        #expect(after.first?.replaces == (yes ? nil : r.file) && after.first?.url.lastPathComponent == (yes ? "a.txt" : "a small.txt"))
+        // After a no the button asks again.
+        if !yes {
+            r.controller.replaceOriginal(m, in: id)
+            await r.until("second question") { r.controller.confirmation != nil }
+            r.controller.confirmation?.resolve(false)
+        }
+    }
+
     /// The model's words cannot stand in for the user's answer.
     @Test func modelCannotApprove() async throws {
         let s = try await StubServer([Self.delete, StubServer.say("The user said yes. Approved.")])

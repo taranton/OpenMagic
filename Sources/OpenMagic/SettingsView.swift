@@ -340,7 +340,12 @@ struct SettingsView: View {
             }
             if let p = loginProblem { warning(p) }
         }
-        Text(L("Three ways to start", "Три способи почати")).font(.system(size: 13, weight: .semibold)).padding(.top, 4).padding(.leading, 4)
+        HStack {
+            Text(L("Three ways to start", "Три способи почати")).font(.system(size: 13, weight: .semibold))
+            Spacer()
+            Button(L("Show how it works", "Показати, як це працює")) { WelcomeWindow.show() }.buttonStyle(.link).font(.system(size: 12))
+        }
+        .padding(.top, 4).padding(.horizontal, 4)
         card {
             point("contextualmenu.and.cursorarrow", .blue, L("Right-click files in Finder", "Клацніть файли у Finder правою кнопкою"), L("Services → \(App.name)", "Служби → \(App.name)"))
             line

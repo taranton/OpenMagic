@@ -50,10 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEVHOOKS
         DevHooks.start()
         #endif
-        if Settings.shared.missing != nil, !UserDefaults.standard.bool(forKey: "welcomed") {
-            UserDefaults.standard.set(true, forKey: "welcomed")
-            SettingsWindow.show()
-        }
+        if WelcomeWindow.due() { WelcomeWindow.show() }
     }
 
     /// Left click opens the panel, right click (or Control-click) the menu.
@@ -65,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if #available(macOS 14.4, *), let s = Settings.shared.shortcut { open.subtitle = s.label }
         open.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
         menu.addItem(withTitle: L("Settings…", "Налаштування…"), action: #selector(openSettings), keyEquivalent: ",").image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        menu.addItem(withTitle: L("How It Works", "Як це працює"), action: #selector(openWelcome), keyEquivalent: "").image = NSImage(systemSymbolName: "play.circle", accessibilityDescription: nil)
         menu.addItem(.separator())
         menu.addItem(withTitle: L("Quit \(App.name)", "Завершити \(App.name)"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         for i in menu.items where i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
@@ -73,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = nil
     }
     @objc private func openPanel() { Controller.shared.openWithSelection() }
+    @objc private func openWelcome() { WelcomeWindow.show() }
     @objc private func openSettings() { SettingsWindow.show() }
 
     /// Never shown for a menu-bar app, but text fields need it for copy, paste and undo.

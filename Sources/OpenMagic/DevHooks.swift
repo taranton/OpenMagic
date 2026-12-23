@@ -20,6 +20,8 @@ enum DevHooks {
                 case "send": c.input = parts.dropFirst().joined(separator: "\n"); c.send()
                 case "replace":
                     for case .made(let id, let all) in c.entries { if let m = all.first(where: { $0.replaces != nil }) { c.replaceOriginal(m, in: id); break } }
+                case "welcome": WelcomeWindow.show(Int(parts[1]).flatMap(WelcomeView.Page.init) ?? .task, still: Double(parts[2]), quietly: true)
+                case "welcome-close": WelcomeWindow.close()
                 case "history": c.showingHistory.toggle()
                 case "settings": SettingsWindow.show(parts.dropFirst().first.flatMap(SettingsView.Page.init) ?? .model, quietly: true)
                 case "provider": Settings.shared.provider = Provider(rawValue: parts.last ?? "") ?? .compatible

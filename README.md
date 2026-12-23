@@ -21,7 +21,7 @@ Status: early version. Keep backups of important files.
 Download the `.dmg` from [Releases](../../releases), open it and drag OpenMagic to Applications. It is signed and
 checked by Apple. macOS 14 or newer, Apple silicon or Intel (Intel has had little testing so far).
 
-There is no window at first: look for the star in the menu bar, then connect a model as described below.
+A short introduction opens the first time. After that the app lives in the menu bar as a star; connect a model as described below.
 
 ## Open it
 

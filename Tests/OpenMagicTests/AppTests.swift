@@ -188,6 +188,11 @@ final class Rig {
         #expect(again.tools == nil)       // what was found out about one model says nothing about another
     }
 
+    @Test func theIntroductionComesOnce() {
+        let r = Rig(), d = UserDefaults(suiteName: r.suite)!
+        #expect(WelcomeWindow.due(d) && !WelcomeWindow.due(d))
+    }
+
     @Test func languageOfTheApp() {
         let r = Rig(), l = r.controller.library
         r.settings.language = ""

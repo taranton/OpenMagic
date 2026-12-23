@@ -13,9 +13,13 @@ description: Trigger for any work on video or sound files — make a video small
 ---
 # Video and sound — tested recipes
 
-Check tools first: `command -v ffmpeg ffprobe`. If missing: `brew install ffmpeg` (the app asks the
-user). macOS's own `afconvert` covers the basics for sound:
-`afconvert -f m4af -d aac -b 192000 IN OUT.m4a`.
+Check tools first: `command -v ffmpeg ffprobe brew`. Without ffmpeg, macOS's own tools do the common jobs:
+- fit under a size: the script below works without ffmpeg too
+- MOV → MP4, smaller, cut: `avconvert -s IN -p Preset1280x720 -o OUT.mp4 --start 90 --duration 75`
+  (also Preset1920x1080, Preset960x540, PresetHighestQuality, PresetHEVC1920x1080)
+- sound out of a video: `avconvert -s IN -p PresetAppleM4A -o OUT.m4a`; sound files: `afconvert -f m4af -d aac -b 192000 IN OUT.m4a`
+For anything else (MP3, MKV, GIF, joining): `brew install ffmpeg` (the app asks the user). If `brew` is missing
+as well, stop and tell the user: this needs ffmpeg; the simplest way is Homebrew, from https://brew.sh.
 
 Look before you encode: `ffprobe -v error -show_entries format=duration,size,bit_rate:stream=codec_type,codec_name,width,height,avg_frame_rate,color_transfer -of compact "IN"`.
 
@@ -111,8 +115,40 @@ for a in "$@"; do
 done
 [ -n "$in" ] && [ -n "$target" ] || { echo "usage: fit-to-size.sh INPUT TARGET_MB [OUTPUT] [--hevc] [--fast]" >&2; exit 2; }
 [ -f "$in" ] || { echo "error: no such file: $in" >&2; exit 2; }
-command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || {
-  echo "error: ffmpeg is not installed. Install it with: brew install ffmpeg" >&2; exit 3; }
+# A name such as "-clip.mov" would be read as an option.
+case "$in" in /*) ;; *) in="$PWD/$in" ;; esac
+case "$out" in /*|"") ;; *) out="$PWD/$out" ;; esac
+
+# Without ffmpeg: macOS's own converter. It has fixed steps of quality instead of a free choice,
+# so the best step that fits is taken.
+if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+  limit=$(awk -v mb="$target" 'BEGIN{printf "%d", mb*1000000}')
+  [ "$(stat -f %z "$in")" -gt "$limit" ] || { echo "note: the video is already under ${target} MB; encoding anyway would only lose quality." >&2; exit 6; }
+  if [ -z "$out" ]; then stem=$(basename "$in"); out="$(dirname "$in")/${stem%.*} (under ${target} MB).mp4"; fi
+  o_stem="${out%.*}"; n=2; out="$o_stem.mp4"
+  while [ -e "$out" ]; do out="$o_stem $n.mp4"; n=$((n+1)); done
+  work=$(mktemp -d "${TMPDIR:-/tmp}/fit2size.XXXXXX"); trap 'rm -rf "$work"' EXIT
+  # Each step with its usual size in percent of the first one: hopeless steps are skipped.
+  steps="Preset1920x1080:100 Preset1280x720:54 Preset960x540:33 Preset640x480:17 PresetMediumQuality:6 PresetLowQuality:1"
+  [ "$hevc" = 1 ] && steps="PresetHEVC1920x1080:100 $steps"
+  n=0; first=""
+  for p in $steps; do
+    percent=${p#*:}; p=${p%:*}; n=$((n+1)); f="$work/$n.mp4"
+    if [ -n "$first" ] && [ "$p" != PresetLowQuality ] && [ $((first * percent / 100)) -gt $((limit * 3 / 2)) ]; then continue; fi
+    avconvert --source "$in" --preset "$p" --output "$f" >"$work/log" 2>&1 || true
+    [ -s "$f" ] || continue
+    size=$(stat -f %z "$f"); first=${first:-$size}
+    if [ "$size" -le "$limit" ]; then
+      mv -n "$f" "$out"; [ -e "$out" ] || { echo "error: could not save $out" >&2; exit 7; }
+      printf 'OUTPUT=%s  SIZE_MB=%.1f  STEP=%s  (made with the converter of macOS; with ffmpeg the picture can be better at the same size)\n' \
+        "$out" "$(awk -v b="$size" 'BEGIN{print b/1000000}')" "$p"
+      exit 0
+    fi
+  done
+  [ -n "${size:-}" ] || { echo "error: macOS cannot read this video. ffmpeg can: brew install ffmpeg. $(tail -1 "$work/log")" >&2; exit 4; }
+  echo "error: ${target} MB is too small for this video with the converter of macOS. ffmpeg can go smaller (brew install ffmpeg); or ask for a bigger size or a shorter clip." >&2
+  exit 5
+fi
 
 probe() { ffprobe -v error "$@" -of default=nw=1:nk=1 "$in" | head -1; }
 dur=$(probe -show_entries format=duration)

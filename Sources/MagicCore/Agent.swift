@@ -245,6 +245,7 @@ public actor Agent {
     - $MAGIC_VENV: your Python environment. Create it if missing: [ -x "$MAGIC_VENV/bin/python" ] || \
     python3 -m venv "$MAGIC_VENV". Install with "$MAGIC_VENV/bin/pip" install NAME (plain package names; \
     needs no question) and run Python as "$MAGIC_VENV/bin/python". Never install into the Mac's own Python.
+    \(Shell.noPython ? "- There is NO Python on this Mac: never run python3, pip or git; use the Mac's own programs." : "")
     - $MAGIC_TOOLS: scripts kept for next time, listed in INDEX.md. Keep one only when it is general \
     (paths come as arguments) and likely to be needed again: name it verb-object and add one line to \
     INDEX.md: "- name: what it does. Usage: …".
@@ -439,7 +440,7 @@ public actor Agent {
         env["PIP_NO_INDEX"] = nil
         env["TMPDIR"] = scratch.path + "/"; env["XDG_CACHE_HOME"] = scratch.path; env["MAGIC_TMP"] = scratch.path
         if !workspace.venvReady {
-            let python = Shell.userPath.split(separator: ":").map { $0 + "/python3" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+            let python = Shell.userPath.split(separator: ":").map { $0 + "/python3" }.first { FileManager.default.isExecutableFile(atPath: $0) && ($0 != "/usr/bin/python3" || Shell.hasDeveloperTools) }
             guard let python else { return "There is no Python on this Mac. Do the task without it, or install python with Homebrew as a step of its own." }
             let r = await Shell.run([python, "-m", "venv", workspace.venv.path], profile: Sandbox.profile(scope: s, access: Access(), mentioned: []), cwd: scratch.path, environment: env, timeout: 180)
             if !r.ok || !workspace.venvReady { return "The Python environment could not be created:\n\(r.output)" }

@@ -11,13 +11,16 @@ ID="${APP_ID:-org.openmagic.app}"
 VERSION="${VERSION:-0.1.0}"
 
 args=(-c release --product OpenMagic)
+# No folder names of the computer it was built on inside the program.
+args+=(-Xswiftc -file-prefix-map -Xswiftc "$PWD=.")
 [[ -n "${UNIVERSAL:-}" ]] && args+=(--arch arm64 --arch x86_64)
 [[ -n "${DEVHOOKS:-}" ]] && args+=(--scratch-path .build/dev -Xswiftc -DDEVHOOKS)
 log="$(swift build "${args[@]}" 2>&1)" || { print -r -- "$log" | grep -E "error" || print -r -- "$log"; exit 1; }
 BIN="$(swift build "${args[@]}" --show-bin-path)/OpenMagic"
 
-APP="build/$NAME.app"
-mkdir -p build
+OUT="${OUT:-build}"
+APP="$OUT/$NAME.app"
+mkdir -p build "$OUT"
 [[ -e "$APP" ]] && rm -r "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$NAME"

@@ -68,6 +68,12 @@ Scripts/build.sh
 Scripts/test.sh
 ```
 
+A signed disk image for other people's Macs, with your own Developer ID and a saved `notarytool` profile:
+
+```bash
+SIGN_ID="Developer ID Application: …" NOTARY_PROFILE=name Scripts/release.sh
+```
+
 The tests need no model and no internet. They cover the command check, the sandbox with real commands on throwaway
 files, the message formats of all providers, the sign-in, the settings and the question card.
 

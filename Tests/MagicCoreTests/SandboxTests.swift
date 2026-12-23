@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import MagicCore
@@ -52,6 +53,42 @@ import Testing
         """, mentioned: [f.dir + "/Sub/added.txt"])
         #expect(r.ok, "\(r.output)")
         for n in ["New folder/1.txt", "copy.txt", "heredoc.txt", "Sub/added.txt", "all.zip", "py.txt"] { #expect(f.exists(n), "\(n)") }
+    }
+
+    /// A Mac without Homebrew: the script falls back to the converter of macOS, inside the sandbox.
+    @Test func videoUnderASizeWithoutFfmpeg() async throws {
+        let f = Fixture()
+        try await noisyVideo(URL(fileURLWithPath: f.dir + "/-clip it's.mov"))
+        let script = f.workspace.skills.path + "/video-audio/assets/fit-to-size.sh"
+        let before = Paths.size(f.dir + "/-clip it's.mov")
+        let r = await f.contained("PATH=/usr/bin:/bin:/usr/sbin:/sbin bash \"\(script)\" \"-clip it's.mov\" 1")
+        let size = Paths.size(f.dir + "/-clip it's (under 1 MB).mp4")
+        #expect(r.ok && before > 1_000_000 && size > 10_000 && size <= 1_000_000, "\(before) → \(size) \(r.output)")
+        #expect(Paths.size(f.dir + "/-clip it's.mov") == before)
+        let small = await f.contained("PATH=/usr/bin:/bin:/usr/sbin:/sbin bash \"\(script)\" \"-clip it's.mov\" 0.001")
+        #expect(!small.ok && small.output.contains("too small"), "\(small.output)")
+    }
+
+    private func noisyVideo(_ url: URL) async throws {
+        let w = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 1280, AVVideoHeightKey: 720,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 30_000_000]])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 1280, kCVPixelBufferHeightKey as String: 720])
+        w.add(input); w.startWriting(); w.startSession(atSourceTime: .zero)
+        for i in 0..<15 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            var b: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &b)
+            CVPixelBufferLockBaseAddress(b!, [])
+            let px = CVPixelBufferGetBaseAddress(b!)!.assumingMemoryBound(to: UInt32.self), row = CVPixelBufferGetBytesPerRow(b!) / 4
+            let blocks = (0..<160 * 90).map { _ in UInt32.random(in: 0...0xFFFFFF) }
+            for y in 0..<720 { for x in 0..<1280 { px[y * row + x] = blocks[y / 8 * 160 + x / 8] } }
+            CVPixelBufferUnlockBaseAddress(b!, [])
+            adaptor.append(b!, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 15))
+        }
+        input.markAsFinished()
+        await w.finishWriting()
     }
 
     @Test func aYesOpensOnlyWhatItNamed() async {

@@ -30,6 +30,11 @@ public enum Shell {
             .filter { $0.hasPrefix("/") && !$0.contains("/tmp/") && seen.insert($0).inserted }.joined(separator: ":")
     }()
 
+    /// Without Apple's developer tools /usr/bin/python3 and git are only stand-ins that open an installer window.
+    static let hasDeveloperTools = ["/var/db/xcode_select_link", "/Library/Developer/CommandLineTools", "/Applications/Xcode.app"]
+        .contains { FileManager.default.fileExists(atPath: $0) }
+    static let noPython = !hasDeveloperTools && !userPath.split(separator: ":").contains { $0 != "/usr/bin" && FileManager.default.isExecutableFile(atPath: $0 + "/python3") }
+
     /// Reads until the other end closes, or until `over` and nothing more comes: a program left
     /// running may hold the other end open for ever.
     private static func drain(_ fd: Int32, over: () -> Bool, _ take: (ArraySlice<UInt8>) -> Void) {

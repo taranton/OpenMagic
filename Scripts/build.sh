@@ -23,7 +23,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$NAME"
 strip -x "$APP/Contents/MacOS/$NAME"
 cp LICENSE "$APP/Contents/Resources/" 2>/dev/null || true
-swift Scripts/icon.swift build/icon.iconset
+swiftc Sources/OpenMagic/Star.swift Scripts/icon/main.swift -o .build/draw-icon
+.build/draw-icon build/icon.iconset
 iconutil -c icns build/icon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST

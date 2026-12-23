@@ -170,9 +170,9 @@ struct MagicGlyph: View {
         ZStack {
             Circle().fill(Style.gradient)
             Circle().fill(.white.opacity(0.12)).padding(size * 0.08).blur(radius: 2)
-            Image(systemName: "sparkles")
-                .font(.system(size: size * 0.48, weight: .semibold))
-                .foregroundStyle(.white)
+            Path(Star.sign(in: size, small: true).cgPath)
+                .fill(.white)
+                .scaleEffect(x: 1, y: -1)       // AppKit counts from the bottom
                 .shadow(color: .black.opacity(0.15), radius: 1, y: 0.5)
         }
         .frame(width: size, height: size)

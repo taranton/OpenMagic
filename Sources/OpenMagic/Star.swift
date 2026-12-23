@@ -1,6 +1,6 @@
 import AppKit
 
-/// The app's sign: the eight-petal star of Ukrainian embroidery, with a small spark beside it.
+/// The app's sign: the eight-petal star of Ukrainian embroidery; where there is room, with a small spark beside it.
 enum Star {
     /// Eight petals on the embroidery grid, in a square of `size` around `center`; `gap` is the thread between them.
     static func petals(center c: NSPoint, size: CGFloat, gap: CGFloat) -> NSBezierPath {
@@ -35,12 +35,20 @@ enum Star {
         return path
     }
 
+    /// The whole sign in a box of `side`. Small ones are the star alone, as large as fits.
+    static func sign(in side: CGFloat, small: Bool) -> NSBezierPath {
+        let c = side / 2
+        if small { return petals(center: NSPoint(x: c, y: c), size: side * 0.68, gap: side * 0.03) }
+        let path = petals(center: NSPoint(x: c - side * 0.03, y: c - side * 0.03), size: side * 0.6, gap: side * 0.022)
+        path.append(spark(center: NSPoint(x: c + side * 0.29, y: c + side * 0.29), size: side * 0.2))
+        return path
+    }
+
     /// For the menu bar: one colour, macOS picks it for light and dark.
     static func menuBarIcon(_ label: String) -> NSImage {
-        let icon = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+        let icon = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { _ in
             NSColor.black.setFill()
-            petals(center: NSPoint(x: 8, y: 8), size: 15, gap: 0.9).fill()
-            spark(center: NSPoint(x: 15.2, y: 15.2), size: 5.6).fill()
+            petals(center: NSPoint(x: 10, y: 10), size: 19, gap: 1).fill()
             return true
         }
         icon.isTemplate = true

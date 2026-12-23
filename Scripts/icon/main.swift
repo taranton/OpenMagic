@@ -1,4 +1,4 @@
-// Draws the app icon into an .iconset folder.
+// Draws the app icon into an .iconset folder (built together with Star.swift).
 import AppKit
 
 let out = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -12,9 +12,9 @@ func draw(_ px: Int) -> Data {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let s = CGFloat(px), box = NSRect(x: s * 0.098, y: s * 0.098, width: s * 0.804, height: s * 0.804)
     NSGradient(colors: colors)!.draw(in: NSBezierPath(roundedRect: box, xRadius: s * 0.18, yRadius: s * 0.18), angle: -45)
-    let symbol = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)!
-        .withSymbolConfiguration(.init(pointSize: s * 0.42, weight: .semibold).applying(.init(paletteColors: [.white])))!
-    symbol.draw(in: NSRect(x: (s - symbol.size.width) / 2, y: (s - symbol.size.height) / 2, width: symbol.size.width, height: symbol.size.height))
+    let move = NSAffineTransform(); move.translateX(by: box.minX, yBy: box.minY); move.concat()
+    NSColor.white.setFill()
+    Star.sign(in: box.width, small: px <= 64).fill()
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }

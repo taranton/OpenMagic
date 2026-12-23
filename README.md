@@ -1,4 +1,4 @@
-# OpenMagic (working name)
+# OpenMagic
 
 Right-click files in Finder, say what you want in your own words, and an AI assistant does it on your Mac.
 

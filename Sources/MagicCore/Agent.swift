@@ -77,6 +77,7 @@ public actor Agent {
         declined = []       // asking again in new words may ask the user again
         for u in items.prefix(500) { sizes[u.path] = Paths.kind(u.path) == .folder ? nil : Paths.size(u.path); stamps[u.path] = Self.stamp(u.path) }
         var out = try await converse(text)
+        if out.problem == nil { out.problem = await doubt(text)?.user }
         out.made = made()
         return out
     }
@@ -128,7 +129,7 @@ public actor Agent {
             chat = c
         }
         guard let chat else { return Outcome(reply: "", problem: nil) }
-        var earlier = "", empty = 0
+        var earlier = "", empty = 0, doubted = false
         // A small model can get stuck on one call; it is told so, and then stopped.
         var last = "", repeats = 0
         for _ in 0..<maxSteps {
@@ -139,6 +140,12 @@ public actor Agent {
                 if turn.text.isEmpty, turn.problem == nil, earlier.isEmpty, empty < 1 {
                     empty += 1
                     await chat.add(user: "(You wrote nothing. Go on with the task, or say in one sentence what you did.)")
+                    continue
+                }
+                // "Done" is not taken on trust: one more try when the result cannot be right.
+                if !doubted, turn.problem == nil, let d = await doubt(words) {
+                    doubted = true
+                    await chat.add(user: d.model)
                     continue
                 }
                 return Outcome(reply: turn.text.isEmpty ? earlier : turn.text, problem: turn.problem)
@@ -166,6 +173,61 @@ public actor Agent {
             await chat.add(results: results)
         }
         return Outcome(reply: earlier, problem: L("Stopped after \(maxSteps) steps without finishing.", "Зупинено після \(maxSteps) кроків, завдання не завершено."))
+    }
+
+    /// What is wrong with the results of this round, for the model and for the user.
+    private func doubt(_ words: String) async -> (model: String, user: String)? {
+        let new = results(appeared)
+        var broken: [String] = []
+        for p in new where await Check.isBroken(p) { broken.append(p) }
+        if !broken.isEmpty {
+            let n = Risk.names(broken)
+            return ("(The app checked the results: \(n) cannot be opened, so the task is not done. Remove it and make it properly, with the recipe from the matching skill; if that is not possible, say so honestly.)",
+                    L("The app checked the result: \(n) cannot be opened.", "Застосунок перевірив результат: \(n) не відкривається."))
+        }
+        guard items.count > 1, Check.wantsJoining(words) else { return nil }
+        let picked = items.map(\.path), kinds = [Check.video, Check.sound]
+        guard kinds.contains(where: { k in picked.allSatisfy { k.contains(Check.ext($0)) } }) else { return nil }
+        let made = new.filter { p in kinds.contains { $0.contains(Check.ext(p)) } }
+        // Converted copies may lie beside the result, so the longest file counts; many files may have been joined in groups.
+        guard made.count == 1 || picked.count < 4 else { return nil }
+        var got = 0.0
+        for p in made { got = max(got, await Check.length(p) ?? 0) }
+        guard got > 0 else { return nil }
+        var whole = 0.0
+        for p in picked { guard let d = await Check.length(p) else { return nil }; whole += d }
+        guard got < whole - max(1, whole * 0.03) else { return nil }
+        let a = Check.seconds(got), b = Check.seconds(whole)
+        return ("(The app checked the result: it is \(a) long, but the chosen files are \(b) together, so part of them is missing. Remove it and join them with: bash \"$MAGIC_SKILLS/video-audio/assets/join.sh\" \"OUT.mp4\" \"FIRST\" \"SECOND\")",
+                L("The app checked the result: it is \(a) long, while the files together are \(b). Something may be missing.", "Застосунок перевірив результат: він триває \(a), а файли разом — \(b). Можливо, чогось бракує."))
+    }
+
+    /// The files among these paths and inside the folders among them.
+    private func results(_ paths: [String]) -> [String] {
+        Array(paths.flatMap { p -> [String] in
+            switch Paths.kind(p) {
+            case nil: return []
+            case .folder?: return Paths.entries(p).filter { !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { p + "/" + $0 }.filter { Paths.kind($0) != nil && Paths.kind($0) != .folder }
+            default: return [p]
+            }
+        }.prefix(60))
+    }
+
+    /// What the app sees in the new files of one command.
+    private func look(_ paths: [String]) async -> String {
+        var broken: [String] = [], lengths: [(String, Double)] = []
+        for p in results(paths) {
+            if await Check.isBroken(p) { broken.append(p) } else if let d = await Check.length(p) { lengths.append((p, d)) }
+        }
+        var out = ""
+        if !broken.isEmpty { out += "\n[Checked by the app: \(Risk.names(broken)) cannot be opened: it is not a real file of that type. Make it another way.]" }
+        if !lengths.isEmpty {
+            out += "\n[Checked by the app: length of the new files: " + lengths.prefix(12).map { "\(Risk.names([$0.0])) \(Check.seconds($0.1))" }.joined(separator: ", ") + (lengths.count > 12 ? ", …" : "")
+            let d = lengths.map(\.1).sorted()
+            if d.count > 1, d[d.count - 1] - d[1] > max(1, d[d.count - 1] * 0.05) { out += ". The parts are not equal; if they should be, use split.sh from the video-audio skill" }
+            out += "]"
+        }
+        return out
     }
 
     private func firstMessage(_ text: String) -> String {
@@ -212,6 +274,10 @@ public actor Agent {
     - For video and sound, pictures, documents, tables and PDF: open the matching skill first \
     (open_skill). The most common recipes, ready to run:
       video under a size: bash "$MAGIC_SKILLS/video-audio/assets/fit-to-size.sh" "IN" MB
+      video or sound into 3 equal parts: bash "$MAGIC_SKILLS/video-audio/assets/split.sh" "IN" --parts 3
+      video or sound into pieces of 10 seconds each: bash "$MAGIC_SKILLS/video-audio/assets/split.sh" "IN" --every 10
+      videos one after another in one file: bash "$MAGIC_SKILLS/video-audio/assets/join.sh" "OUT.mp4" "FIRST" "SECOND"
+      PDF into Word: osascript -l JavaScript "$MAGIC_SKILLS/documents/assets/pdf-to-docx.js" "IN.pdf"
       picture under a size: bash "$MAGIC_SKILLS/images/assets/fit-image.sh" "IN" MB
       Markdown or text into a Word file: "$MAGIC_VENV/bin/python" "$MAGIC_SKILLS/documents/assets/md-to-docx.py" "IN" \
     (needs the environment and python-docx).
@@ -389,9 +455,14 @@ public actor Agent {
         // What the task made itself it may redo without asking. Not after an approved step: that
         // may have moved the user's own file to a new name.
         if access == Access() { scope.own.after(ownBefore, fresh: fresh) }
-        note(names().subtracting(there).sorted { $0.localizedStandardCompare($1) == .orderedAscending } + fresh.filter { Paths.kind($0) != nil }, said: command + "\n" + r.output)
+        let new = names().subtracting(there).sorted { $0.localizedStandardCompare($1) == .orderedAscending } + fresh.filter { Paths.kind($0) != nil }
+        note(new, said: command + "\n" + r.output)
 
         var forModel = r.output.isEmpty ? "(no output, finished without errors)" : r.output
+        if r.ok {
+            var seen = Set<String>()
+            forModel += await look(new.filter { p in seen.insert(Paths.canonical(p)).inserted && !scope.ownWritable.contains { Paths.isInside(p, $0) } })
+        }
         // Small models save a copy and report the original as replaced.
         let same = before.filter { Self.stamp($0.0) == $0.1 }.map(\.0)
         if !same.isEmpty, r.ok {

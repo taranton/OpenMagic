@@ -626,6 +626,11 @@ public enum Risk {
                 if argText[3] != "info" { checkTargets([args[4]], &ctx) }
                 return
             }
+            if argText.count > 3, argText.count < 6, argText[1] == "JavaScript", isShipped(args[2], ctx), args[2].text.hasSuffix("/pdf-to-docx.js") {
+                ctx.others.append("pdf-to-docx")      // picks a free name by itself
+                if args.count == 5 { checkTargets([args[4]], &ctx) }
+                return
+            }
             ctx.add(.automation, "controls other apps through AppleScript", subject: "AppleScript")
         case "shortcuts":
             if argText.first != "list" { ctx.add(.automation, "runs a shortcut", subject: "Shortcuts") }

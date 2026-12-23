@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "${0:A:h}/.."
 : "${SIGN_ID:?a Developer ID Application identity is needed}" "${NOTARY_PROFILE:?a notarytool profile is needed}"
-export SIGN_ID VERSION="${VERSION:-0.1.0}" UNIVERSAL=1 OUT=build/release
+export SIGN_ID VERSION="${VERSION:-0.1.1}" UNIVERSAL=1 OUT=build/release
 Scripts/build.sh
 APP="$OUT/OpenMagic.app"; DMG="$OUT/OpenMagic-$VERSION.dmg"; WORK="$(mktemp -d)"
 

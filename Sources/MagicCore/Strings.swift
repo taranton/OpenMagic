@@ -178,7 +178,7 @@ public enum Activity {
         if d.range(of: #"\b(pip3?|brew|npm)\s+(-\S+\s+)*install\b|-m venv"#, options: .regularExpression) != nil { return .tools }
         func has(_ re: String) -> Bool { d.range(of: re, options: .regularExpression) != nil }
         if has(#"<<\s*['"]?\w+"#), has(#"magic_(tmp|tools)"#), !has(#"\n(.*/)?(python|bash|node)\S* "#) { return .helper }
-        if has(#"\b(ffmpeg|fit-to-size|afconvert|avconvert|sox|lame)\b"#) { return .video }
+        if has(#"\b(ffmpeg|fit-to-size|split\.sh|join\.sh|afconvert|avconvert|sox|lame)\b"#) { return .video }
         if has(#"\b(sips|fit-image|cwebp|magick|mogrify|heif-enc|avifenc)\b"#) { return .images }
         if has(#"\b(textutil|pandoc|soffice|qpdf|pypdf|md-to-docx|openpyxl)\b|\.(docx|xlsx|pdf)\b"#), !has(#"^\s*(ls|file|mdls|stat)\b"#) { return .document }
         if has(#"^\s*(cd [^;&]*(&&|;)\s*)?(ffprobe|ls|cat|file|mdls|stat|du|command|wc|head|tail|exiftool|find)\b"#) { return .look }

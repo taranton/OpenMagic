@@ -72,7 +72,7 @@ folder, ready-made ones only and without sight of your files. The sandbox uses
 `sandbox-exec`, which Apple calls deprecated though macOS still relies on it. A mistake inside a *new* file is
 still a mistake: look at the result. Found a way around? Please report it privately first.
 
-**Without extra programs** pictures, PDF, text, archives and simple video jobs work with what macOS has. MP3, GIF,
+**Without extra programs** pictures, PDF (also into Word, as text), archives and simple video jobs work with what macOS has. MP3, GIF,
 joining videos and a finer choice of size need `ffmpeg`; the app offers to install it through Homebrew if you have that.
 
 ## Build and test

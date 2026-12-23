@@ -54,7 +54,8 @@ import Testing
         "sort a.txt | uniq -c", "sort -k2 -t, a.txt", "rm \"$MAGIC_TMP/x\"", "echo x > \"$MAGIC_TMP/list.txt\"", "cat > \"$MAGIC_TMP/x.py\" <<'E'\nprint(1)\nE",
         "python3 -c 'print(1)'", "python3 -c \"open('new.txt','w').write('x')\"", "python3 -c \"print(open('a.txt').read())\"",
         "bash \"$MAGIC_SKILLS/video-audio/assets/fit-to-size.sh\" video.mp4 10", "bash \"$MAGIC_SKILLS/images/assets/fit-image.sh\" photo.png 3", "[ -x \"$MAGIC_VENV/bin/python\" ] || python3 -m venv \"$MAGIC_VENV\"", "\"$MAGIC_VENV/bin/pip\" install -q pypdf",
-        "osascript -l JavaScript \"$MAGIC_SKILLS/documents/assets/pdf-tool.js\" merge new.pdf a.pdf b.pdf", "sips -g pixelWidth photo.png", "exiftool photo.png", "defaults read com.apple.finder", "brew list", "date; pwd; whoami",
+        "osascript -l JavaScript \"$MAGIC_SKILLS/documents/assets/pdf-tool.js\" merge new.pdf a.pdf b.pdf", "osascript -l JavaScript \"$MAGIC_SKILLS/documents/assets/pdf-to-docx.js\" a.pdf",
+        "bash \"$MAGIC_SKILLS/video-audio/assets/split.sh\" video.mp4 --parts 3", "bash \"$MAGIC_SKILLS/video-audio/assets/join.sh\" new.mp4 video.mp4 b.mp4", "sips -g pixelWidth photo.png", "exiftool photo.png", "defaults read com.apple.finder", "brew list", "date; pwd; whoami",
     ]
 
     static let risky: [String] = [deletes, overwrites, edits, loops, nested, wider].flatMap { $0 }

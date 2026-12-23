@@ -64,10 +64,21 @@ H.264 makes HDR look washed out.
 - Fast cut, no re-encode (starts on the nearest keyframe, can be off by a second or two):
   `ffmpeg -ss 00:01:30 -to 00:02:45 -i "IN" -c copy -avoid_negative_ts make_zero -n "OUT"`
 - Frame-exact cut: put `-ss/-to` AFTER `-i` and re-encode (`-c:v libx264 -crf 18 -preset fast -c:a aac`).
-- Split into N-minute parts: `ffmpeg -i "IN" -c copy -map 0 -f segment -segment_time 600 -reset_timestamps 1 "OUTDIR/name part %02d.mp4"`
-- Join files with the same codecs: write a list in $MAGIC_TMP (`file '/abs/path/a.mp4'` per line),
-  then `ffmpeg -f concat -safe 0 -i "$MAGIC_TMP/list.txt" -c copy -n "OUT"`. Different codecs or
-  sizes: re-encode with the concat filter.
+- Split into parts: use the bundled script, video or sound, works without ffmpeg too. Never a plain
+  `-f segment` with `-c copy`: it cuts at the nearest key frame and the parts come out uneven.
+```
+bash "$MAGIC_SKILLS/video-audio/assets/split.sh" "IN" --parts 3          # three equal parts
+bash "$MAGIC_SKILLS/video-audio/assets/split.sh" "IN" --every 600        # a part every 10 minutes (seconds)
+bash "$MAGIC_SKILLS/video-audio/assets/split.sh" "IN" --at 90,00:05:30   # cuts at these moments
+```
+  "3 parts" is --parts 3. "10 second pieces" or "по 10 секунд" is --every 10, "10 minutes each" is --every 600.
+  It makes a subfolder and prints each part with its real length; report those.
+- Join files one after another: use the bundled script, whatever their sizes and formats. Two `-i` with
+  `-c copy` do NOT join: only one of the videos is kept. Convert nothing beforehand, the script does it.
+```
+bash "$MAGIC_SKILLS/video-audio/assets/join.sh" "OUT.mp4" "FIRST" "SECOND"    # more files may follow
+```
+  Files go in the user's order, or by name. It checks that the result is as long as all files together.
 
 ## Sound
 - Extract from video without loss: AAC inside → `-vn -c:a copy OUT.m4a`; otherwise
@@ -84,6 +95,199 @@ H.264 makes HDR look washed out.
 - Speed ×2: `-vf setpts=PTS/2 -af atempo=2`; slow ×0.5: `setpts=PTS*2`, `atempo=0.5`.
 - Still frame: `-ss 00:00:10 -i "IN" -frames:v 1 -q:v 2 -n "OUT.jpg"`.
 - Many files: loop in zsh (`for f in *.mov; do …; done`) and put results into a new subfolder.
+"""#,
+            "assets/split.sh": #"""
+#!/bin/bash
+# split.sh — cut a video or sound file into parts, one after another, nothing lost.
+#
+#   split.sh INPUT --parts 3          three parts of equal length
+#   split.sh INPUT --every 600        a new part every 600 seconds
+#   split.sh INPUT --at 90,00:05:30   cuts at these moments (seconds or HH:MM:SS)
+#
+# Parts go into a new subfolder "<name> (N parts)" next to the input. The picture is copied as it
+# is when the file can be cut close enough to the asked moments, and encoded again when it cannot.
+# Prints one line per part with its real length, then OUTPUT_FOLDER=…
+set -euo pipefail
+export LC_ALL=C
+
+in="${1:-}"; how="${2:-}"; what="${3:-}"
+case "$how" in *=*) what="${how#*=}"; how="${how%%=*}" ;; esac      # --parts=3
+how="${how#--}"
+# A number alone could mean parts or seconds, so it is not guessed: the message has both commands, ready to run.
+usage() {
+  echo "error: $1. Run one of these, with your number:" >&2
+  echo "  bash \"\$MAGIC_SKILLS/video-audio/assets/split.sh\" \"$in\" --parts 3       (three equal parts)" >&2
+  echo "  bash \"\$MAGIC_SKILLS/video-audio/assets/split.sh\" \"$in\" --every 600     (a new part every 600 seconds)" >&2
+  echo "  bash \"\$MAGIC_SKILLS/video-audio/assets/split.sh\" \"$in\" --at 90,200     (cut at these seconds)" >&2
+  exit 2
+}
+[ -n "$in" ] || { in=FILE; usage "no file given"; }
+case "$how" in parts|every|at) ;; *) usage "say how to split: --parts, --every or --at" ;; esac
+[ -n "$what" ] || usage "--$how needs a value"
+[ -f "$in" ] || { echo "error: no such file: $in" >&2; exit 2; }
+case "$in" in /*) ;; *) in="$PWD/$in" ;; esac
+have=1; command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || have=0
+
+length() {
+  if [ "$have" = 1 ]; then ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$1" | head -1
+  else avmediainfo "$1" 2>/dev/null | sed -n 's/^Duration: \([0-9.]*\) seconds.*/\1/p' | head -1; fi
+}
+total=$(length "$in")
+awk -v t="$total" 'BEGIN{exit !(t+0 > 0)}' || { echo "error: cannot read the length of this file" >&2; exit 4; }
+
+# The moments to cut at, in seconds.
+cuts=$(awk -v how="$how" -v what="$what" -v t="$total" 'BEGIN{
+  if (how == "parts") { n = int(what); if (n < 2 || n > 200) exit 3; for (i = 1; i < n; i++) printf "%.3f\n", t*i/n }
+  else if (how == "every") { s = what+0; if (s < 1 || t/s > 500) exit 3; for (x = s; x < t-0.5; x += s) printf "%.3f\n", x }
+  else if (how == "at") { k = split(what, a, ","); for (i = 1; i <= k; i++) { m = split(a[i], p, ":"); x = 0; for (j = 1; j <= m; j++) x = x*60 + p[j]; if (x <= last || x >= t) exit 3; last = x; printf "%.3f\n", x } }
+  else exit 3 }') || usage "'--$how $what' does not work for a file of $total seconds"
+[ -n "$cuts" ] || { echo "note: the file is $total seconds long, shorter than one part; nothing to split." >&2; exit 6; }
+n=$(($(printf '%s\n' "$cuts" | wc -l) + 1))
+
+name=$(basename "$in"); stem="${name%.*}"; ext="${name##*.}"
+video=""; [ "$have" = 1 ] && video=$(ffprobe -v error -select_streams V:0 -show_entries stream=index -of csv=p=0 "$in" | head -1)
+
+copy=0
+if [ "$have" = 1 ]; then
+  copy=1
+  if [ -n "$video" ]; then
+    # A picture can be cut without encoding only at a key frame: is there one near every moment?
+    keys=$(ffprobe -v error -select_streams V:0 -show_entries packet=pts_time,flags -of csv=p=0 "$in" | awk -F, '$2 ~ /K/ && $1+0 == $1 {print $1}')
+    near=$({ printf '%s\n' "$cuts" | sed 's/^/C /'; printf '%s\n' "$keys" | sed 's/^/K /'; } | awk -v t="$total" -v n="$n" '
+      $1 == "C" { c[++m] = $2 } $1 == "K" { k[++q] = $2 }
+      END { tol = t/n*0.01; if (tol < 0.5) tol = 0.5; if (tol > 5) tol = 5; prev = 0
+        for (i = 1; i <= m; i++) { best = -1; for (j = 1; j <= q; j++) { d = k[j]-c[i]; if (d < 0) d = -d; if (best < 0 || d < bd) { best = k[j]; bd = d } }
+          if (best <= prev || bd > tol) exit 1; prev = best; printf "%.3f\n", best } }') && cuts="$near" || copy=0
+  fi
+fi
+[ "$copy" = 1 ] || ext=mp4
+
+dir="$(dirname "$in")/$stem ($n parts)"; k=2; base="$dir"
+while [ -e "$dir" ]; do dir="$base $k"; k=$((k+1)); done
+mkdir "$dir"
+
+if [ "$copy" = 1 ]; then
+  maps=(-map 0:a?); [ -n "$video" ] && maps=(-map 0:V:0 -map 0:a?)
+  pattern=$(printf '%s' "$dir/$stem" | sed 's/%/%%/g')
+  # A hair before the key frame, so rounding cannot push the cut to the next one.
+  ffmpeg -hide_banner -loglevel error -nostats -i "$in" ${maps[@]+"${maps[@]}"} -c copy -f segment -segment_start_number 1 -reset_timestamps 1 \
+    -segment_times "$(printf '%s\n' "$cuts" | awk '{printf "%s%.3f", (NR>1?",":""), $1-0.002}')" -n "$pattern part %02d.$ext"
+else
+  trc=""; [ "$have" = 1 ] && trc=$(ffprobe -v error -select_streams V:0 -show_entries stream=color_transfer -of default=nw=1:nk=1 "$in" | head -1)
+  enc=(-c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p)
+  case "$trc" in smpte2084|arib-std-b67) enc=(-c:v libx265 -crf 20 -preset fast -pix_fmt yuv420p10le -tag:v hvc1 -color_primaries bt2020 -color_trc "$trc" -colorspace bt2020nc -x265-params log-level=error) ;; esac
+  from=0; i=1
+  for to in $cuts "$total"; do
+    part=$(awk -v a="$from" -v b="$to" 'BEGIN{printf "%.3f", b-a}'); f="$dir/$stem part $(printf %02d "$i").mp4"
+    if [ "$have" = 1 ]; then
+      ffmpeg -hide_banner -loglevel error -nostats -ss "$from" -i "$in" -t "$part" -map 0:V:0 -map "0:a?" "${enc[@]}" -c:a aac -b:a 192k -movflags +faststart -n "$f" </dev/null
+    else
+      avconvert --source "$in" --preset PresetHighestQuality --start "$from" --duration "$part" --output "$f" >/dev/null 2>"$dir/.log" || true
+      rm -f "$dir/.log"
+      [ -s "$f" ] || { echo "error: macOS's own converter cannot split this file. ffmpeg can: brew install ffmpeg" >&2; rmdir "$dir" 2>/dev/null || true; exit 4; }
+    fi
+    from=$to; i=$((i+1))
+  done
+fi
+
+made=0
+for f in "$dir"/*; do d=$(length "$f"); made=$((made+1)); printf '%s: %.1f s\n' "$(basename "$f")" "$d"; done
+[ "$made" = "$n" ] || { echo "error: $made parts instead of $n" >&2; exit 7; }
+printf 'OUTPUT_FOLDER=%s  PARTS=%s  WHOLE=%.1f s  %s\n' "$dir" "$n" "$total" "$([ "$copy" = 1 ] && echo 'quality unchanged' || echo 'encoded again at high quality, to cut at the exact moments')"
+echo "DONE: the whole file is in these $n parts, nothing is missing and nothing else needs to be done. Tell the user the lengths."
+"""#,
+            "assets/join.sh": #"""
+#!/bin/bash
+# join.sh — put videos (or sound files) one after another into one file.
+#
+#   join.sh "OUT.mp4" "FIRST" "SECOND" ["THIRD" …]
+#
+# Works for files of different size, format and speed: files that match are copied without loss, others
+# are encoded again and fitted, with black edges, into the largest picture. A file without sound gets
+# silence. OUT must be a new name (a free one is picked otherwise). Checks that nothing is missing.
+set -euo pipefail
+export LC_ALL=C
+
+[ $# -ge 2 ] || { echo "usage: join.sh OUT FIRST SECOND …" >&2; exit 2; }
+command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || { echo "error: joining videos needs ffmpeg: brew install ffmpeg (a step of its own; the user is asked)" >&2; exit 3; }
+out="$1"
+# The name of the result was forgotten: the first argument is a file to join.
+if [ -f "$out" ]; then n=$(basename "$out"); out="$(dirname "$out")/${n%.*} (joined).${n##*.}"; else shift; fi
+[ $# -ge 2 ] || { echo "error: at least two files to join are needed: join.sh OUT FIRST SECOND …" >&2; exit 2; }
+case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+
+files=()
+for f in "$@"; do
+  [ -f "$f" ] || { echo "error: no such file: $f" >&2; exit 2; }
+  case "$f" in /*) ;; *) f="$PWD/$f" ;; esac
+  files+=("$f")
+done
+get() { ffprobe -v error "${@:2}" -of default=nw=1:nk=1 "$1" | head -1; }
+
+videos=0; same=1; first=""; sum=0; W=0; H=0; fps=0; trcs=""; durs=(); sounds=()
+for f in "${files[@]}"; do
+  d=$(get "$f" -show_entries format=duration)
+  awk -v d="$d" 'BEGIN{exit !(d+0 > 0)}' || { echo "error: cannot read as video or sound: $f" >&2; exit 4; }
+  durs+=("$d"); sum=$(awk -v a="$sum" -v b="$d" 'BEGIN{printf "%.3f", a+b}')
+  a=$(get "$f" -select_streams a:0 -show_entries stream=index); sounds+=("${a:-no}")
+  look=$(ffprobe -v error -show_entries stream=codec_type,codec_name,profile,width,height,pix_fmt,avg_frame_rate,time_base,sample_rate,channels:stream_side_data=rotation -of csv=p=0 "$f" | sort | tr '\n' ';')
+  [ -z "$first" ] && first="$look"; [ "$look" = "$first" ] || same=0
+  w=$(get "$f" -select_streams V:0 -show_entries stream=width); [ -n "$w" ] || continue
+  videos=$((videos+1)); h=$(get "$f" -select_streams V:0 -show_entries stream=height)
+  case "$(get "$f" -select_streams V:0 -show_entries stream_side_data=rotation)" in 90|-90|270|-270) t=$w; w=$h; h=$t ;; esac
+  if [ $((w*h)) -gt $((W*H)) ]; then W=$w; H=$h; fi
+  fps=$(awk -v r="$(get "$f" -select_streams V:0 -show_entries stream=avg_frame_rate)" -v m="$fps" 'BEGIN{split(r,p,"/"); f=(p[2]>0)?p[1]/p[2]:p[1]; if(f>60)f=60; printf "%.3f", (f>m)?f:m}')
+  trcs="$trcs $(get "$f" -select_streams V:0 -show_entries stream=color_transfer)"
+done
+[ "$videos" = 0 ] || [ "$videos" = "${#files[@]}" ] || { echo "error: some of these files are only sound, others are video; they cannot follow each other in one video" >&2; exit 4; }
+W=$((W/2*2)); H=$((H/2*2)); awk -v f="$fps" 'BEGIN{exit !(f > 0)}' || fps=30
+
+ext="${out##*.}"; stem="${out%.*}"
+case "$(printf %s "$ext" | tr A-Z a-z)" in
+  mp4|mov|m4v|mkv) [ "$videos" -gt 0 ] || { ext=m4a; } ;;
+  mp3|m4a|wav|flac) [ "$videos" = 0 ] || ext=mp4 ;;
+  *) ext=mp4; [ "$videos" -gt 0 ] || ext=m4a ;;
+esac
+out="$stem.$ext"; k=2; while [ -e "$out" ]; do out="$stem $k.$ext"; k=$((k+1)); done
+mkdir -p "$(dirname "$out")"
+work=$(mktemp -d "${TMPDIR:-/tmp}/join.XXXXXX"); trap 'rm -rf "$work"' EXIT
+tmp="$work/out.$ext"
+whole() { awk -v a="$(get "$tmp" -show_entries format=duration)" -v b="$sum" -v n="${#files[@]}" 'BEGIN{d=a-b; if(d<0)d=-d; exit !(a+0 > 0 && d <= 0.3*n+0.01*b)}'; }
+
+how=""
+if [ "$same" = 1 ]; then
+  for f in "${files[@]}"; do printf "file '%s'\n" "$(printf %s "$f" | sed "s/'/'\\\\''/g")"; done > "$work/list.txt"
+  maps=(-map "0:a?"); [ "$videos" -gt 0 ] && maps=(-map 0:V:0 -map "0:a?")
+  if ffmpeg -hide_banner -loglevel error -nostats -f concat -safe 0 -i "$work/list.txt" "${maps[@]}" -c copy -n "$tmp" 2>/dev/null && whole; then how="quality unchanged"; else rm -f "$tmp"; fi
+fi
+if [ -z "$how" ]; then
+  args=(); graph=""; chain=""; i=0; m=${#files[@]}
+  hdr=$(printf '%s\n' $trcs | sort -u | tr '\n' ' ')
+  pix=yuv420p; enc=(-c:v libx264 -crf 18 -preset fast)
+  case "$hdr" in "smpte2084 "|"arib-std-b67 ") if [ "$(printf '%s\n' $trcs | wc -l)" -eq "$m" ]; then
+    pix=yuv420p10le; enc=(-c:v libx265 -crf 20 -preset fast -tag:v hvc1 -color_primaries bt2020 -color_trc ${hdr% } -colorspace bt2020nc -x265-params log-level=error); fi ;; esac
+  for f in "${files[@]}"; do
+    args+=(-i "$f")
+    if [ "$videos" -gt 0 ]; then
+      graph="$graph[$i:V:0]scale=$W:$H:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=$W:$H:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=$fps,format=$pix[v$i];"
+      chain="$chain[v$i]"
+    fi
+    if [ "${sounds[$i]}" = no ]; then graph="${graph}anullsrc=r=48000:cl=stereo,atrim=duration=${durs[$i]}[a$i];"
+    else graph="$graph[$i:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a$i];"; fi
+    chain="$chain[a$i]"; i=$((i+1))
+  done
+  case "$ext" in mp3) snd=(-c:a libmp3lame -q:a 2) ;; wav) snd=(-c:a pcm_s16le) ;; flac) snd=(-c:a flac) ;; *) snd=(-c:a aac -b:a 192k) ;; esac
+  if [ "$videos" -gt 0 ]; then
+    ffmpeg -hide_banner -loglevel error -nostats "${args[@]}" -filter_complex "$graph${chain}concat=n=$m:v=1:a=1[v][a]" -map "[v]" -map "[a]" "${enc[@]}" "${snd[@]}" -movflags +faststart -n "$tmp"
+  else
+    ffmpeg -hide_banner -loglevel error -nostats "${args[@]}" -filter_complex "$graph${chain}concat=n=$m:v=0:a=1[a]" -map "[a]" "${snd[@]}" -n "$tmp"
+  fi
+  whole || { echo "error: the joined file is not as long as its parts together; nothing was saved" >&2; exit 7; }
+  how="encoded again at high quality, because the files differ"
+fi
+mv -n "$tmp" "$out"; [ -s "$out" ] || { echo "error: could not save $out" >&2; exit 7; }
+printf 'OUTPUT=%s  LENGTH=%.1f s (all %s files together)  SIZE_MB=%.1f  %s%s\n' "$out" "$(get "$out" -show_entries format=duration)" "${#files[@]}" \
+  "$(awk -v b="$(stat -f %z "$out")" 'BEGIN{print b/1000000}')" "$([ "$videos" -gt 0 ] && echo "RESOLUTION=${W}x$H  ")" "$how"
 """#,
             "assets/fit-to-size.sh": #"""
 #!/bin/bash
@@ -438,6 +642,12 @@ Options: `--font "Georgia" --size 12`, or an output path as the second argument.
 replaces a file (adds " 2"). Prints `OUTPUT=…`. Use pandoc only when it is already installed
 (`command -v pandoc`) or the user asks for it; do not install pandoc with Homebrew just for this.
 
+## PDF → Word (nothing to install)
+`osascript -l JavaScript "$MAGIC_SKILLS/documents/assets/pdf-to-docx.js" "IN.pdf"` makes IN.docx next to it with the
+text, fonts, bold and paragraphs, and prints OUTPUT=…. Pictures and table lines are not carried over: say so in the
+reply. textutil CANNOT read PDF, and a text file named .docx does not open in Word. If the user needs the tables or pictures
+as well, use the pdf2docx package in the Magic Python environment (a bigger download) with a short script in $MAGIC_TMP.
+
 ## Other text conversions
 macOS's own `textutil` converts between txt, rtf, rtfd, html, doc, docx, odt, wordml, webarchive:
 `textutil -convert docx -output "OUT.docx" "IN.rtf"`; `textutil -convert txt -stdout "IN.docx"`.
@@ -466,6 +676,69 @@ Ready script, nothing to install (macOS's own PDFKit). OUT must be a new name; p
 Find the right sheet and rows with a small script, print only what you need, then answer with the
 numbers AND where they come from (sheet, row/column). Keep the currency and number format of the
 file.
+"""#,
+            "assets/pdf-to-docx.js": #"""
+// pdf-to-docx.js: the text of a PDF as an editable Word file, with macOS's own tools; nothing to install.
+//   osascript -l JavaScript pdf-to-docx.js IN.pdf [OUT.docx]
+// Keeps fonts, sizes, bold, colours and pages; joins the lines of a paragraph again. Pictures and the
+// lines of tables are not carried over. An existing file is never replaced.
+ObjC.import('PDFKit'); ObjC.import('AppKit');
+
+// macOS fills the error output with notes about fonts; only this script's own words should be seen.
+ObjC.bindFunction('dup', ['int', ['int']]); ObjC.bindFunction('dup2', ['int', ['int', 'int']]); ObjC.bindFunction('open', ['int', ['char *', 'int']]);
+function run(argv) {
+  const errors = $.dup(2);
+  $.dup2($.open('/dev/null', 1), 2);
+  try { return convert(argv); } finally { $.dup2(errors, 2); }
+}
+
+function convert(argv) {
+  const files = $.NSFileManager.defaultManager;
+  const full = p => $.NSURL.fileURLWithPath($(p).stringByStandardizingPath).path.js;
+  if (!argv.length) throw new Error('usage: pdf-to-docx.js IN.pdf [OUT.docx]');
+  const src = full(argv[0]), doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(src));
+  if (doc.isNil()) throw new Error('cannot open as PDF: ' + argv[0]);
+  if (doc.isLocked) throw new Error('needs a password: ' + argv[0]);
+  let stem = argv[1] ? full(argv[1]) : src;
+  stem = stem.replace(/\.(docx?|pdf)$/i, '');
+  let out = stem + '.docx';
+  for (let n = 2; files.fileExistsAtPath(out); n++) out = stem + ' ' + n + '.docx';
+
+  const all = $.NSMutableAttributedString.alloc.init;
+  let letters = 0, empty = 0;
+  for (let i = 0; i < doc.pageCount; i++) {
+    const text = doc.pageAtIndex(i).attributedString;
+    const page = text.isNil() ? $.NSMutableAttributedString.alloc.init : text.mutableCopy;
+    const s = page.string.js, here = (s.match(/[\p{L}\p{N}]/gu) || []).length;
+    letters += here; if (!here) empty++;
+    // Where each line ends, and whether the next one goes on with the same sentence.
+    const lines = []; let at = 0;
+    for (const l of s.split('\n')) { lines.push({ at, l }); at += l.length + 1; }
+    const long = lines.map(x => x.l.trim().length).filter(x => x).sort((a, b) => a - b);
+    const usual = long.length ? long[Math.floor((long.length - 1) * 0.8)] : 0;
+    const size = p => { const f = page.attributeAtIndexEffectiveRange('NSFont', p, null); return f.isNil() ? 0 : f.pointSize; };
+    for (let k = lines.length - 2; k >= 0; k--) {
+      const a = lines[k], b = lines[k + 1], x = a.l.trimEnd(), y = b.l.trimStart();
+      if (!x || !y || usual < 40 || x.length < usual * 0.8) continue;
+      if (/^([-–—•▪◦*·]|\(?[\p{L}\p{N}]{1,3}[.)])\s/u.test(y)) continue;
+      if (/[.!?:]$/.test(x) && x.length < usual * 0.95) continue;
+      if (Math.abs(size(a.at + x.length - 1) - size(b.at)) > 0.6) continue;
+      const end = a.at + a.l.length, hyphen = /\p{Ll}[-\u00ad]$/u.test(x) && /^\p{Ll}/u.test(y);
+      if (hyphen && /\u00ad$/.test(x)) page.replaceCharactersInRangeWithString($.NSMakeRange(a.at + x.length - 1, end - a.at - x.length + 2), '');
+      else page.replaceCharactersInRangeWithString($.NSMakeRange(a.at + x.length, end - a.at - x.length + 1), hyphen ? '' : ' ');
+    }
+    if (i > 0) all.mutableString.appendString('\n\f');
+    all.appendAttributedString(page);
+  }
+  if (!letters) throw new Error('the PDF has no text, its ' + doc.pageCount + ' page(s) are pictures (a scan). Text recognition is needed; no file was made');
+  const style = $.NSMutableParagraphStyle.alloc.init; style.paragraphSpacing = 5;
+  all.addAttributeValueRange('NSParagraphStyle', style, $.NSMakeRange(0, Number(all.length)));
+  const kind = $.NSDictionary.dictionaryWithObjectForKey('NSOfficeOpenXML', 'DocumentType');
+  const data = all.dataFromRangeDocumentAttributesError($.NSMakeRange(0, Number(all.length)), kind, null);
+  if (data.isNil() || !data.writeToFileAtomically(out, false)) throw new Error('could not write: ' + out);
+  return 'OUTPUT=' + out + '  PAGES=' + doc.pageCount + '  LETTERS=' + letters + (empty ? '  PAGES_WITHOUT_TEXT=' + empty : '')
+    + '  (text with its look; tell the user that pictures and table lines are not carried over)';
+}
 """#,
             "assets/pdf-tool.js": #"""
 // pdf-tool.js: joins, splits and turns PDF pages with macOS's own PDFKit; nothing to install.

@@ -168,7 +168,8 @@ enum HTTP {
     /// Keys must not follow a redirect to another host.
     private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
-            request.url?.host == task.originalRequest?.url?.host && request.url?.scheme == task.originalRequest?.url?.scheme ? request : nil
+            request.url?.host == task.originalRequest?.url?.host && request.url?.scheme == task.originalRequest?.url?.scheme
+                && request.url?.port == task.originalRequest?.url?.port ? request : nil
         }
     }
     static let session: URLSession = {
@@ -250,7 +251,9 @@ enum HTTP {
 
 func jsonObject(_ s: String) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] }
 func jsonString(_ o: Any) -> String {
-    (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    // Anything but an object or a list would stop the app here: models do send plain text or null.
+    guard JSONSerialization.isValidJSONObject(o) else { return o as? String ?? "{}" }
+    return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
 }
 
 // MARK: - OpenAI-compatible servers and Gemini (chat/completions)
@@ -301,6 +304,7 @@ actor ChatConversation: Conversation {
                 let args = f["arguments"] as? String ?? (f["arguments"].map(jsonString) ?? "{}")
                 calls.append(ToolCall(id: raw[i]["id"] as! String, name: f["name"] as? String ?? "", arguments: args))
             }
+            if c.provider == .compatible { for i in raw.indices { raw[i]["function"] = ["name": calls[i].name, "arguments": calls[i].arguments] } }
             message["tool_calls"] = raw
         } else if !tools.isEmpty, let leaked = Self.leakedCall(text) {
             // Small models sometimes write the call as text; the server then passes it on as an answer.
@@ -309,16 +313,22 @@ actor ChatConversation: Conversation {
             text = ""
             message = ["role": "assistant", "content": "", "tool_calls": [["id": call.id, "type": "function", "function": ["name": call.name, "arguments": call.arguments]]]]
         }
+        // A call that was cut off never runs; left in the conversation it would wait for a result.
+        let stop = choice["finish_reason"] as? String
+        let problem = stop == "length" ? "The answer was cut off: the model ran out of room." : stop == "content_filter" ? "The provider's filter stopped the answer." : nil
+        if problem != nil {
+            calls = []
+            message["tool_calls"] = nil
+            if text.isEmpty { message["content"] = "(cut off)"; }
+        }
         // Gemini's reply goes back exactly as it came (it carries signatures); local servers get it
         // without the thinking, which only fills up their short memory.
         if c.provider == .compatible {
-            message = ["role": "assistant", "content": text, "tool_calls": message["tool_calls"] as Any].filter { !($0.value is NSNull) }
+            message = ["role": "assistant", "content": problem != nil && text.isEmpty ? "(cut off)" : text, "tool_calls": message["tool_calls"] as Any].filter { !($0.value is NSNull) }
             if calls.isEmpty { message["tool_calls"] = nil }
         }
         messages.append(message)
-        let stop = choice["finish_reason"] as? String
-        let problem = stop == "length" ? "The answer was cut off: the model ran out of room." : stop == "content_filter" ? "The provider's filter stopped the answer." : nil
-        return Turn(text: text, calls: problem == nil ? calls : [], problem: problem)
+        return Turn(text: text, calls: calls, problem: problem)
     }
 
     static func withoutThinking(_ s: String) -> String {
@@ -390,7 +400,8 @@ actor AnthropicConversation: Conversation {
         case "schema_enforcement_failed": return Turn(text: "", calls: [], problem: "The model's answer was not usable. Try again.")
         default: break
         }
-        messages.append(["role": "assistant", "content": content])
+        let whole = stop == "tool_use" || stop == "pause_turn" ? content : content.filter { $0["type"] as? String != "tool_use" }
+        if !whole.isEmpty { messages.append(["role": "assistant", "content": whole]) }
         if stop == "pause_turn" { return try await next() }
         let calls = stop == "tool_use" ? content.filter { $0["type"] as? String == "tool_use" }.map {
             ToolCall(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", arguments: jsonString($0["input"] ?? [String: Any]()))

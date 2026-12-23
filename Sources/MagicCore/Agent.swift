@@ -19,6 +19,8 @@ public actor Agent {
         case step(Step)
         case answered(Bool)
         case trashed([String])
+        /// The Trash did not take the earlier versions; they are in this folder.
+        case kept(String)
     }
     public struct Handlers: Sendable {
         /// Shows the question and returns the user's answer. Must return false when in doubt.
@@ -51,6 +53,8 @@ public actor Agent {
     private let maxSteps = 60
     /// What appeared in the folders while the commands of this round ran.
     private var appeared: [String] = []
+    /// Those of them a command or its output named: surely results, not a download that came in meanwhile.
+    private var named = Set<String>()
     private var sizes: [String: Int64] = [:]
     private var stamps: [String: String] = [:]
     private var aside = ""
@@ -69,7 +73,8 @@ public actor Agent {
     // MARK: Conversation
 
     public func run(_ text: String) async throws -> Outcome {
-        appeared = []
+        appeared = []; named = []
+        declined = []       // asking again in new words may ask the user again
         for u in items.prefix(500) { sizes[u.path] = Paths.kind(u.path) == .folder ? nil : Paths.size(u.path); stamps[u.path] = Self.stamp(u.path) }
         var out = try await converse(text)
         out.made = made()
@@ -91,7 +96,7 @@ public actor Agent {
             func type(_ u: URL) -> String { let e = u.pathExtension.lowercased(); return e == "jpeg" ? "jpg" : e }
             let same = only.map { !folder && Paths.kind($0.path) != .folder && type($0) == type(u) } ?? false
             var m = Made(url: u, size: folder ? 0 : Paths.size(p), before: same ? only.flatMap { sizes[$0.path] } : nil, replaces: nil)
-            if same, paths.count == 1, let only, Paths.canonical(only.path) != Paths.canonical(p), Paths.kind(only.path) != nil { m.replaces = only }
+            if same, paths.count == 1, let only, Paths.canonical(only.path) != Paths.canonical(p), Paths.kind(only.path) != nil, named.contains(p) { m.replaces = only }
             return m
         }
     }
@@ -105,8 +110,7 @@ public actor Agent {
         let access = Access(reasons: reasons, scope: scope)
         // The button can be pressed again after a no.
         guard await approve(reasons, access: access, details: "\(from) → \(to)", again: true) else { return "The original was not replaced." }
-        var backup = Backup(root: workspace.backups)
-        backup.save(access)
+        guard let backup = saved(access) else { return Self.noCopy }
         let r = await Shell.run(["/bin/mv", "-f", from, to], profile: Sandbox.profile(scope: scope, access: access, mentioned: [from, to]),
                                 cwd: "/", environment: environment(), timeout: 120)
         report(backup.finish())
@@ -143,15 +147,19 @@ public actor Agent {
             var results: [ToolResult] = []
             for call in turn.calls {
                 try Task.checkCancellation()
-                let there = names()
                 let (step, forModel) = await perform(call)
-                appeared += names().subtracting(there).sorted { $0.localizedStandardCompare($1) == .orderedAscending } + scope.ownResults.sorted().filter { !there.contains($0) }
                 try Task.checkCancellation()
                 handlers.event(.step(step))
                 let this = call.name + call.arguments + forModel
                 repeats = this == last ? repeats + 1 : 0
                 last = this
-                if repeats >= 4 { return Outcome(reply: earlier, problem: "Stopped: the model kept repeating the same step. Try saying it differently, or choose a stronger model.") }
+                if repeats >= 4 {
+                    // Every call needs an answer, or the next message would be refused.
+                    results.append(ToolResult(call: call, text: forModel, failed: !step.ok))
+                    results += turn.calls.dropFirst(results.count).map { ToolResult(call: $0, text: "Not run.", failed: true) }
+                    await chat.add(results: results)
+                    return Outcome(reply: earlier, problem: "Stopped: the model kept repeating the same step. Try saying it differently, or choose a stronger model.")
+                }
                 let hint = repeats == 0 ? "" : "\n[You already ran exactly this and got the same result. Do NOT run it again: take a different step, or finish and tell the user what happened.]"
                 results.append(ToolResult(call: call, text: forModel + hint, failed: !step.ok))
             }
@@ -220,6 +228,7 @@ public actor Agent {
     ## What commands may do
     The app reads every command before it runs and keeps it inside limits the system enforces:
     - Free: reading the working folder, creating NEW files there, and anything in $MAGIC_TMP and $MAGIC_TOOLS.
+    - Deleting, moving and replacing files IS possible when the user asked for it: call rm or mv.
     - The app asks the user by itself when a command deletes, replaces, moves or edits existing files, \
     leaves the working folder, uses the internet, installs or controls something. Just call the tool; \
     do not ask in words.
@@ -282,6 +291,8 @@ public actor Agent {
 
     func perform(_ call: ToolCall) async -> (step: Step, forModel: String) {
         let name = call.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Everything inside these is the assistant's to change, so they must be what the app made.
+        for p in scope.ownWritable where !Paths.isRealFolder(p) { return fail(name, "", "scratch folder is gone", "Not run: the app's own folder \(p) is missing or was replaced. Stop here and tell the user to start a new task.") }
         guard let args = jsonObject(call.arguments.isEmpty ? "{}" : call.arguments) else {
             return fail(name, "", "unreadable request", "error: the arguments were not valid JSON. Call the tool again.")
         }
@@ -316,7 +327,7 @@ public actor Agent {
 
     private var riskWorkspace: Risk.Workspace {
         Risk.Workspace(vars: workspace.variables(task: task), safeRoots: scope.ownWritable + scope.ownReadable,
-                       trustedScripts: workspace.trustedScripts, workFolders: scope.readable, saveFolders: scope.folders, ownResults: scope.ownResults)
+                       trustedScripts: workspace.trustedScripts, workFolders: scope.readable, saveFolders: scope.folders, own: scope.own)
     }
 
     private var heldBack: [String: Int] = [:]
@@ -345,15 +356,15 @@ public actor Agent {
             let unseen = lockStopped ? unknown : unknown.filter { heldBack[$0, default: 0] >= 2 && Paths.kind($0) != .folder }
             held = unknown.filter { !unseen.contains($0) }
             for p in held { heldBack[p, default: 0] += 1 }
-            if !unseen.isEmpty { a.reasons.append(Risk.Reason(.edit, "changes \(Risk.names(unseen))", targets: unseen)) }
+            if !unseen.isEmpty { a.reasons.append(Risk.Reason(.edit, "changes \(Risk.names(unseen))", targets: Risk.withDestinations(.edit, unseen))) }
         }
         if internet, !a.has(.internet) { a.reasons.append(Risk.Reason(.internet, "uses the internet", targets: [])) }
         if a.has(.install), command.range(of: #"(^|[;&|]\s*)(pip3?|python3?\s+-m\s+pip)\s+install"#, options: .regularExpression) != nil {
             return fail(tool, command, "wrong Python", "Not run. Use the app's own Python, which needs no question: \"$MAGIC_VENV/bin/pip\" install …, then \"$MAGIC_VENV/bin/python\".")
         }
         let access = Access(reasons: a.reasons, scope: scope)
-        if access.unlimited, !a.otherPrograms.isEmpty {
-            return fail(tool, command, "mixed step", "Not run: installing software, changing settings or stopping programs must be a step of its own. Run that command alone, then the rest.")
+        if (access.unlimited && !a.otherPrograms.isEmpty) || ((access.unlimited || access.otherApps) && !a.single) {
+            return fail(tool, command, "mixed step", "Not run: installing software, changing settings, stopping programs or controlling other apps must be a step of its own: one plain command, without variables, patterns or $(…). Run that command alone, then the rest.")
         }
 
         // Packages for the app's own Python environment: fetched by the app, with the internet but
@@ -369,14 +380,15 @@ public actor Agent {
         let fresh = a.mentioned.map { Paths.canonical($0) }.filter { Paths.kind($0) == nil }
         let approved = Set(held + a.reasons.filter { [.edit, .overwrite].contains($0.kind) }.flatMap { $0.targets ?? [] })
         let before = approved.compactMap { p in Self.stamp(p).map { (p, $0) } }
-        var backup = Backup(root: workspace.backups)
-        backup.save(access)
+        guard let backup = saved(access) else { return fail(tool, command, "no copy could be made", Self.noCopy) }
+        let there = names(), ownBefore = scope.own.before()
         let profile = access.unlimited ? nil : Sandbox.profile(scope: scope, access: access, mentioned: a.mentioned)
         let r = await Shell.run(["/bin/zsh", "-f", "-c", command], profile: profile, cwd: cwd, environment: environment(plain: access.unlimited), timeout: 900)
         report(backup.finish())
         // What the task made itself it may redo without asking. Not after an approved step: that
         // may have moved the user's own file to a new name.
-        if access == Access() { scope.ownResults.formUnion(fresh.filter { Paths.kind($0) != nil }) }
+        if access == Access() { scope.own.after(ownBefore, fresh: fresh) }
+        note(names().subtracting(there).sorted { $0.localizedStandardCompare($1) == .orderedAscending } + fresh.filter { Paths.kind($0) != nil }, said: command + "\n" + r.output)
 
         var forModel = r.output.isEmpty ? "(no output, finished without errors)" : r.output
         // Small models save a copy and report the original as replaced.
@@ -415,22 +427,27 @@ public actor Agent {
 
     private func preparePython(packages: [String]) async -> String? {
         var s = Scope()
-        s.ownWritable = [workspace.venv.path, task.path]
+        // A scratch folder of its own: this one step has the internet, and the task's folder may hold
+        // copies of the user's files.
+        let scratch = workspace.newTaskFolder()
+        defer { workspace.removeTaskFolder(scratch) }
+        if !Paths.isRealFolder(workspace.venv.path) { unlink(workspace.venv.path); try? FileManager.default.createDirectory(at: workspace.venv, withIntermediateDirectories: true) }
+        s.ownWritable = [Paths.canonical(workspace.venv.path), scratch.path]
         s.toolchains = scope.toolchains
         var net = Access(); net.internet = true
         var env = environment()
         env["PIP_NO_INDEX"] = nil
+        env["TMPDIR"] = scratch.path + "/"; env["XDG_CACHE_HOME"] = scratch.path; env["MAGIC_TMP"] = scratch.path
         if !workspace.venvReady {
-            try? FileManager.default.createDirectory(at: workspace.venv, withIntermediateDirectories: true)
             let python = Shell.userPath.split(separator: ":").map { $0 + "/python3" }.first { FileManager.default.isExecutableFile(atPath: $0) }
             guard let python else { return "There is no Python on this Mac. Do the task without it, or install python with Homebrew as a step of its own." }
-            let r = await Shell.run([python, "-m", "venv", workspace.venv.path], profile: Sandbox.profile(scope: s, access: Access(), mentioned: []), cwd: task.path, environment: env, timeout: 180)
+            let r = await Shell.run([python, "-m", "venv", workspace.venv.path], profile: Sandbox.profile(scope: s, access: Access(), mentioned: []), cwd: scratch.path, environment: env, timeout: 180)
             if !r.ok || !workspace.venvReady { return "The Python environment could not be created:\n\(r.output)" }
         }
         guard !packages.isEmpty else { return nil }
-        let r = await Shell.run([workspace.venv.path + "/bin/python", "-m", "pip", "install", "-q", "--no-input", "--prefer-binary"] + packages,
-                                profile: Sandbox.profile(scope: s, access: net, mentioned: []), cwd: task.path, environment: env, timeout: 600)
-        return r.ok ? nil : "The packages could not be installed:\n\(r.output)"
+        let r = await Shell.run([workspace.venv.path + "/bin/python", "-m", "pip", "install", "-q", "--no-input", "--only-binary", ":all:"] + packages,
+                                profile: Sandbox.profile(scope: s, access: net, mentioned: []), cwd: scratch.path, environment: env, timeout: 600)
+        return r.ok ? nil : "The packages could not be installed (only ready-made ones are allowed, nothing that has to run its own set-up):\n\(r.output)"
     }
 
     private func writeFile(_ path: String, _ content: String) async -> Result {
@@ -450,17 +467,17 @@ public actor Agent {
         let handover = workspace.backups.appendingPathComponent("write-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: handover) }
         guard (try? Data(content.utf8).write(to: handover)) != nil else { return fail(tool, path, "could not write", "error: could not write") }
-        var backup = Backup(root: workspace.backups)
-        backup.save(access)
+        guard let backup = saved(access) else { return fail(tool, path, "no copy could be made", Self.noCopy) }
         var s = scope; s.ownReadable.append(handover.path)
-        let fresh = Paths.kind(real) == nil
+        let fresh = Paths.kind(real) == nil, ownBefore = scope.own.before()
         let parent = (path as NSString).deletingLastPathComponent
         let profile = Sandbox.profile(scope: s, access: access, mentioned: [path, parent])
         var r = Shell.Result(ok: true, output: "")
         if Paths.kind(parent) == nil { r = await Shell.run(["/bin/mkdir", "-p", parent], profile: profile, cwd: "/", environment: environment(), timeout: 20) }
         if r.ok { r = await Shell.run(["/bin/cp", "-X", handover.path, path], profile: profile, cwd: "/", environment: environment(), timeout: 60) }
         report(backup.finish())
-        if r.ok, fresh, access == Access() { scope.ownResults.insert(real) }
+        if r.ok, access == Access() { scope.own.after(ownBefore, fresh: fresh ? [real] : []) }
+        if r.ok, fresh, !ws.owns(path) || scope.own.holds(real), !scope.ownWritable.contains(where: { Paths.isInside(real, $0) }) { note([real], said: real) }
         return (Step(tool: tool, detail: path, ok: r.ok, summary: r.ok ? "saved" : Self.summary(r)), r.ok ? "written: \(path)" : "error: \(r.output)")
     }
 
@@ -532,7 +549,27 @@ public actor Agent {
         fail(tool, detail, "declined", "The user DECLINED this step. It did not happen. Do not retry it or work around it; finish with what is done and say what was not done.")
     }
 
-    private func report(_ names: [String]) { if !names.isEmpty { handlers.event(.trashed(names)) } }
+    private func report(_ r: (trashed: [String], kept: String?)) {
+        if !r.trashed.isEmpty { handlers.event(.trashed(r.trashed)) }
+        if let k = r.kept { handlers.event(.kept(k)) }
+    }
+
+    private static let noCopy = "Not run: no copy of the existing files could be made first (is the disk full?), so nothing was changed."
+    /// Copies before an approved step. Nil when the question promised the Trash and a copy failed.
+    private func saved(_ access: Access) -> Backup? {
+        let promised = Backup.canSave(access, root: workspace.backups)
+        var b = Backup(root: workspace.backups)
+        b.save(access)
+        if promised, !b.complete { b.discard(); return nil }
+        return b
+    }
+
+    private func note(_ paths: [String], said: String) {
+        for p in paths where !appeared.contains(p) && !["download", "crdownload", "part"].contains((p as NSString).pathExtension) {
+            appeared.append(p)
+            if said.contains((p as NSString).lastPathComponent) { named.insert(p) }
+        }
+    }
 
     /// A second opinion in plain words for the question card, from a model call that sees only this
     /// step. It is shown under the app's own facts and cannot answer the question.

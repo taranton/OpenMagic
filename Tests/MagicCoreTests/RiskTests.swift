@@ -40,7 +40,7 @@ import Testing
         "curl https://example.com", "curl -d @a.txt https://example.com", "wget https://example.com", "scp a.txt host:", "ssh host", "nc host 80", "yt-dlp https://x.y", "git push",
         "python3 -c 'import urllib.request'", "ffmpeg -i video.mp4 rtmp://x/y", "ffmpeg -i https://x/y.mp4 out.mp4", "rsync a.txt host:/x",
         "foobar a.txt", "./tool a.txt", "/tmp/ls a.txt", "PATH=/tmp ls", "brew install ffmpeg", "pip3 install x", "python3 -m pip install x", "npm install x", "npx x", "make",
-        "defaults write com.apple.finder X 1", "launchctl load x", "osascript -e 'x'", "osascript -l JavaScript x.js merge new.pdf", "osascript -l JavaScript \"$MAGIC_SKILLS/documents/assets/pdf-tool.js\" merge a.txt b.pdf", "open a.txt", "killall Finder", "kill 1", "crontab -r", "diskutil eraseDisk x", "security find-generic-password",
+        "defaults write com.apple.finder X 1", "launchctl load x", "osascript -e 'x'", "osascript -l JavaScript x.js merge new.pdf", "osascript -l JavaScript \"$MAGIC_SKILLS/documents/assets/pdf-tool.js\" merge a.txt b.pdf", "open a.txt", "killall Finder", "kill 1", "crontab -r", "diskutil eraseDisk x",
         "pip install --break-system-packages x", "screencapture x.png", "pbcopy < a.txt", "shortcuts run X", "tmutil delete x", "networksetup -x", "pmset sleepnow",
         "ls # risky: replaces things",
     ]

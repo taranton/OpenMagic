@@ -17,6 +17,11 @@ public enum Paths {
         }
     }
 
+    static func isRealFolder(_ p: String) -> Bool {
+        var s = stat()
+        return lstat(p, &s) == 0 && s.st_mode & S_IFMT == S_IFDIR
+    }
+
     /// The real location: symlinks in the folders resolved, and in the last part too unless
     /// `followLast` is false. Parts that do not exist yet are kept as written.
     public static func canonical(_ p: String, followLast: Bool = true) -> String {
@@ -83,13 +88,13 @@ public enum Paths {
     /// Keys, passwords, mail, messages and browser data: closed even with a yes.
     public static func isSecret(_ p: String) -> Bool {
         guard isInside(p, home) else { return isInside(p, "/Library/Keychains") || isInside(p, "/private/etc/sudoers") }
-        let secret = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".netrc", ".config/gcloud", ".config/gh", ".password-store",
+        let lower = p.lowercased()
+        return secrets.contains { isInside(lower, $0.lowercased()) }
+    }
+    static let secrets: [String] = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".netrc", ".config/gcloud", ".config/gh", ".password-store",
                       "Library/Keychains", "Library/Cookies", "Library/Mail", "Library/Messages", "Library/Safari",
                       "Library/Application Support/Google/Chrome", "Library/Application Support/Firefox", "Library/Application Support/Arc",
-                      "Library/Application Support/BraveSoftware", "Library/Application Support/Microsoft Edge", "Library/Application Support/com.apple.TCC"]
-        let lower = p.lowercased()
-        return secret.contains { isInside(lower, (home + "/" + $0).lowercased()) }
-    }
+                      "Library/Application Support/BraveSoftware", "Library/Application Support/Microsoft Edge", "Library/Application Support/com.apple.TCC"].map { home + "/" + $0 }
 
     public static func size(_ p: String, limit: Int64 = .max) -> Int64 {
         var s = stat()

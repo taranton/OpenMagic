@@ -58,6 +58,7 @@ final class Controller: ObservableObject {
     private var taskID = UUID()
     private var commands: [String] = []
     private var steps = 0
+    private var replacing = false
 
     init(settings: Settings, folder: URL, panel: MagicPanel?) {
         self.settings = settings; self.panel = panel
@@ -119,7 +120,7 @@ final class Controller: ObservableObject {
     func reset() {
         task?.cancel(); task = nil
         confirmation?.resolve(false)
-        phase = .compose
+        phase = .compose; replacing = false
         entries = []; commands = []; steps = 0
         input = ""; status = ""; notice = nil; showingHistory = false
         taskID = UUID()
@@ -180,7 +181,7 @@ final class Controller: ObservableObject {
     /// The button under a result. The question card comes first, as for any other step.
     func replaceOriginal(_ m: Agent.Made, in entry: UUID) {
         guard phase == .finished, let agent, let original = m.replaces else { return }
-        phase = .running
+        phase = .running; replacing = true
         status = phrases[.working]
         let id = taskID
         task = Task {
@@ -192,12 +193,20 @@ final class Controller: ObservableObject {
                 all[k].url = original; all[k].replaces = nil
                 entries[i] = .made(entry, all)
             }
-            phase = .finished; status = ""; task = nil
+            phase = .finished; status = ""; task = nil; replacing = false
             panel?.reveal(focus: false)
         }
     }
 
     func stop() {
+        // Only a "Replace the original" waits: that is a no, and the finished task stays as it is.
+        if replacing { confirmation?.resolve(false); return }
+        // Without its conversation a result can no longer be put in the original's place.
+        entries = entries.map { e in
+            guard case .made(let id, var all) = e else { return e }
+            for i in all.indices { all[i].replaces = nil }
+            return .made(id, all)
+        }
         task?.cancel()
         confirmation?.resolve(false)
         entries.append(.note(UUID(), "Stopped."))
@@ -213,6 +222,7 @@ final class Controller: ObservableObject {
         case .activity(let k): status = phrases[k] + (phrases[k].hasSuffix("…") ? "" : "…")
         case .step(let s): entries.append(.step(s.id, s)); steps += 1
         case .answered(let yes): entries.append(.decision(UUID(), yes))
+        case .kept(let folder): entries.append(.note(UUID(), "The Trash did not take the earlier version. It is in \(folder)"))
         case .trashed(let names): entries.append(.note(UUID(), "🗑 " + names.map { Risk.clean($0, limit: 60) }.joined(separator: ", ")))
         }
     }

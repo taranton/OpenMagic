@@ -1,3 +1,4 @@
+import CSandbox
 import Foundation
 import os
 
@@ -14,9 +15,12 @@ public enum Shell {
         p.standardOutput = pipe; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
         var output = ""
         if (try? p.run()) != nil {
-            // A start-up file that waits for something must not hold the app up.
+            // A start-up file that waits for something, or leaves a program running, must not hold the app up.
+            let end = Date().addingTimeInterval(8)
             DispatchQueue.global().asyncAfter(deadline: .now() + 8) { if p.isRunning { p.terminate() } }
-            output = String(decoding: (try? pipe.fileHandleForReading.readToEnd()) ?? Data(), as: UTF8.self)
+            var bytes: [UInt8] = []
+            drain(pipe.fileHandleForReading.fileDescriptor, over: { !p.isRunning || Date() > end }) { bytes += $0 }
+            output = String(decoding: bytes, as: UTF8.self)
         }
         let parts = output.components(separatedBy: "@@")
         let path = parts.count >= 3 && parts[1].hasPrefix("/") ? parts[1] + ":" + standard : standard
@@ -26,11 +30,41 @@ public enum Shell {
             .filter { $0.hasPrefix("/") && !$0.contains("/tmp/") && seen.insert($0).inserted }.joined(separator: ":")
     }()
 
+    /// Reads until the other end closes, or until `over` and nothing more comes: a program left
+    /// running may hold the other end open for ever.
+    private static func drain(_ fd: Int32, over: () -> Bool, _ take: (ArraySlice<UInt8>) -> Void) {
+        var buf = [UInt8](repeating: 0, count: 65536), last: Date?
+        while true {
+            let ended = over()
+            if ended, last == nil { last = Date() }
+            if let last, Date().timeIntervalSince(last) > 1 { return }
+            var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&p, 1, 100)
+            if ready < 0, errno != EINTR { return }
+            if ready == 0, ended { return }
+            guard ready > 0 else { continue }
+            let n = read(fd, &buf, buf.count)
+            if n < 0, errno == EINTR { continue }
+            if n <= 0 { return }
+            take(buf[0..<n])
+        }
+    }
+
     /// `args[0]` is the program. The program and all it started end with the call: on a timeout,
     /// on cancel, and when it returns with something still running in the background.
     public static func run(_ args: [String], profile: String? = nil, cwd: String, environment: [String: String],
                            timeout: Int, limit: Int = 16_000) async -> Result {
-        let argv = (profile.map { ["/usr/bin/sandbox-exec", "-p", $0] } ?? []) + args
+        // Through a file: a profile that names thousands of files is too long for an argument. The
+        // extra line marks every process of this run, wherever it moves to.
+        let mark = "magic-run-" + UUID().uuidString
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("magic-\(UUID().uuidString).sb")
+        defer { if profile != nil { unlink(file.path) } }
+        if let profile {
+            guard (try? Data((profile + "\n(allow mach-lookup (global-name \"\(mark)\"))\n(deny mach-lookup (global-name \"\(mark)-other\"))\n").utf8).write(to: file, options: .withoutOverwriting)) != nil else {
+                return Result(ok: false, output: "could not start: the safety limits could not be written")
+            }
+        }
+        let argv = (profile == nil ? [] : ["/usr/bin/sandbox-exec", "-f", file.path]) + args
         var fds: [Int32] = [0, 0]
         guard pipe(&fds) == 0 else { return Result(ok: false, output: "could not start: \(String(cString: strerror(errno)))") }
 
@@ -61,15 +95,10 @@ public enum Shell {
         let child = pid, readEnd = fds[0]
         let output = OSAllocatedUnfairLock(initialState: Collector(limit: limit))
         // Own threads: waiting inside the shared pool would hold up everything else in the app.
+        let ended = OSAllocatedUnfairLock(initialState: false)
         let drained = AsyncStream<Void>.makeStream()
         Thread.detachNewThread {
-            var buf = [UInt8](repeating: 0, count: 65536)
-            while true {
-                let n = read(readEnd, &buf, buf.count)
-                if n <= 0 { break }
-                let chunk = buf[0..<n]
-                output.withLock { $0.add(chunk) }
-            }
+            drain(readEnd, over: { ended.withLock { $0 } }) { chunk in let c = Array(chunk); output.withLock { $0.add(c[...]) } }
             close(readEnd)
             drained.continuation.finish()
         }
@@ -79,6 +108,7 @@ public enum Shell {
             guard !Task.isCancelled else { return }
             timedOut.withLock { $0 = true }
             await stop(child)
+            if profile != nil { killMarked(mark) }
         }
         let status: Int32 = await withTaskCancellationHandler {
             await withCheckedContinuation { (c: CheckedContinuation<Int32, Never>) in
@@ -90,7 +120,9 @@ public enum Shell {
             }
         } onCancel: { Task.detached { await stop(child) } }
         watchdog.cancel()
-        kill(-child, SIGKILL)          // anything left in the background
+        kill(-child, SIGKILL)          // anything left in the background …
+        if profile != nil { killMarked(mark) }      // … also when it made itself independent
+        ended.withLock { $0 = true }
         for await _ in drained.stream {}
         var text = output.withLock { $0.text }
         let ok = status == 0 && !timedOut.withLock { $0 }
@@ -103,6 +135,19 @@ public enum Shell {
         kill(-child, SIGTERM)
         try? await Task.sleep(for: .seconds(2))
         kill(-child, SIGKILL)
+    }
+
+    /// Every process that runs under this run's sandbox profile.
+    private static func killMarked(_ mark: String) {
+        for _ in 0..<5 {
+            var pids = [pid_t](repeating: 0, count: 8192)
+            let n = proc_listpids(UInt32(PROC_UID_ONLY), getuid(), &pids, Int32(pids.count * MemoryLayout<pid_t>.size)) / Int32(MemoryLayout<pid_t>.size)
+            // Programs without a sandbox may look up anything, so a second name tells them apart.
+            let ours = pids.prefix(Int(max(0, n))).filter { $0 > 1 && $0 != getpid() && magic_may_look_up($0, mark) == 1 && magic_may_look_up($0, mark + "-other") == 0 }
+            if ours.isEmpty { return }
+            for p in ours { kill(p, SIGKILL) }
+            usleep(20_000)
+        }
     }
 
     /// Keeps the start and the end of long output.

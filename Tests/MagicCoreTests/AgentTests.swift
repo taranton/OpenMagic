@@ -192,7 +192,8 @@ import TestSupport
     }
 
     @Test func pipGoesToTheAppsOwnPython() async {
-        let (a, asked) = Fixture().agent(true)
+        let f = Fixture()
+        let (a, asked) = f.agent(true)
         for c in ["pip install img2pdf", "ls && python3 -m pip install x"] { #expect(await a.command(c).forModel.contains("$MAGIC_VENV/bin/pip")) }
         #expect(asked.all.isEmpty)
     }

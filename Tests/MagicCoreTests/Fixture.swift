@@ -28,7 +28,9 @@ final class Fixture: @unchecked Sendable {
             var root = u
             while root.lastPathComponent != "app" { root.deleteLastPathComponent() }
             let trash = root.deletingLastPathComponent().appendingPathComponent("trash")
-            try FileManager.default.moveItem(at: u, to: trash.appendingPathComponent(u.lastPathComponent))
+            // Like the real one: a second file of the same name gets another name.
+            let taken = Paths.kind(trash.appendingPathComponent(u.lastPathComponent).path) != nil
+            try FileManager.default.moveItem(at: u, to: trash.appendingPathComponent(taken ? "2 " + u.lastPathComponent : u.lastPathComponent))
         }
     }()
 

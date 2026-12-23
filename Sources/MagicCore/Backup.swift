@@ -19,9 +19,12 @@ struct Backup {
     init(root: URL) { folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true) }
 
     static func targets(_ access: Access) -> [String] {
-        var out: [String] = []
-        for p in access.change.map({ Paths.canonical($0, followLast: false) }) + access.changeAnyIn.flatMap({ f in Paths.entries(f).filter { !$0.hasPrefix(".") }.map { f + "/" + $0 } })
-        where Paths.kind(p) != nil && !out.contains(p) { out.append(p) }
+        var out: [String] = [], seen = Set<String>()
+        let named = access.change.map { Paths.canonical($0, followLast: false) }
+        let inside = access.changeAnyIn.flatMap { f in Paths.entries(f).filter { !$0.hasPrefix(".") }.map { f + "/" + $0 } }
+        let behind = access.change.filter { Paths.kind($0) == .link }.map { Paths.canonical($0) }      // a write goes through the link
+        for p in named + inside + behind
+        where Paths.kind(p) != nil && seen.insert(p).inserted { out.append(p) }
         return out
     }
 
@@ -55,26 +58,32 @@ struct Backup {
         }
     }
 
-    /// After the step: earlier versions of what changed or is gone → Trash. Returns their names.
-    func finish() -> [String] {
+    /// The step will not run after all.
+    func discard() { try? FileManager.default.removeItem(at: folder) }
+
+    /// After the step: earlier versions of what changed or is gone → Trash. Returns their names,
+    /// and the folder they are still in when the Trash did not take them.
+    func finish() -> (trashed: [String], kept: String?) {
         var names: [String] = []
         for s in saved where Self.stamp(s.original) != s.stamp {
             // Gone from its place but alive under another name on the same disk: only moved.
-            if Paths.kind(s.original) == nil, Self.livesElsewhere(s.device, s.inode) { continue }
+            if Paths.kind(s.original) == nil, livesElsewhere(s) { continue }
             if (try? Self.moveToTrash(s.copy)) != nil { names.append((s.original as NSString).lastPathComponent) }
-            else { return names }     // keep the copies: better clutter than a lost file
+            else { return (names, folder.path) }     // keep the copies: better clutter than a lost file
         }
         try? FileManager.default.removeItem(at: folder)
-        return names
+        return (names, nil)
     }
 
-    private static func livesElsewhere(_ device: Int32, _ inode: UInt64) -> Bool {
-        let fd = open("/.vol/\(device)/\(inode)", O_RDONLY | O_NONBLOCK)
+    /// Moved and still the same: not overwritten since, and not in the app's scratch space, which is emptied.
+    private func livesElsewhere(_ s: Saved) -> Bool {
+        let fd = open("/.vol/\(s.device)/\(s.inode)", O_RDONLY | O_NONBLOCK)
         guard fd >= 0 else { return false }
         defer { close(fd) }
         var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
         guard fcntl(fd, F_GETPATH, &buf) == 0 else { return false }
-        return !String(cString: buf).contains("/.Trash")
+        let now = String(cString: buf), app = Paths.canonical(folder.deletingLastPathComponent().deletingLastPathComponent().path)
+        return !now.contains("/.Trash") && !Paths.isInside(now, app) && Self.stamp(now) == s.stamp
     }
 
     /// Changes whenever the content could have changed (size, dates and identity; folders with

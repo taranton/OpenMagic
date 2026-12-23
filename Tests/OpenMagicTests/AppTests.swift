@@ -10,7 +10,8 @@ typealias AppSettings = OpenMagic.Settings      // SwiftUI has a Settings too
 
 final class Keys: @unchecked Sendable {
     private let lock = NSLock(); private var all: [String: Data] = [:]
-    var store: KeyStore { KeyStore(get: { a in self.lock.withLock { self.all[a] } }, set: { v, a in self.lock.withLock { self.all[a] = v } }) }
+    var broken = false
+    var store: KeyStore { KeyStore(get: { a in self.lock.withLock { self.all[a] } }, set: { v, a in self.lock.withLock { if self.broken { return false }; self.all[a] = v; return true } }) }
     var names: Set<String> { lock.withLock { Set(all.keys) } }
 }
 
@@ -169,6 +170,9 @@ final class Rig {
         #expect(try await r.settings.connection.key() == "")
         r.settings.address = "http://one.local:1"
         #expect(try await r.settings.connection.key() == "one")
+        r.keys.broken = true
+        #expect(!r.settings.saveKey("") && r.settings.hasKey)       // nothing changed, so nothing is claimed
+        r.keys.broken = false
         r.settings.saveKey("")
         #expect(!r.settings.hasKey && r.keys.names == ["key.openai"])
     }

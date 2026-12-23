@@ -7,7 +7,7 @@ Right-click files in Finder, say what you want in your own words, and an AI assi
 - **Several steps, not one command.** It looks at the files, picks a way, does it, checks the result and tells you.
 - **Your model.** A local one through Ollama, LM Studio or any OpenAI-compatible server, or OpenAI, Anthropic, Google Gemini with your own key, or your ChatGPT plan.
 - **Asks in plain language.** Before anything is deleted, replaced, moved or installed you see which files and what happens to them.
-- **Small.** A native menu-bar app of about 2 MB, with no bundled browser and no account.
+- **Small.** A native menu-bar app of about 3 MB, with no bundled browser and no account.
 
 Status: early version. Keep backups of important files.
 
@@ -47,10 +47,12 @@ Two layers that do not depend on the model behaving well:
    ones can only appear next to the files you picked, there is no internet, and passwords, keys, mail and
    browser data cannot be read. Your yes opens only what you were asked about.
 
-After a yes, the earlier version of a file goes to the **Trash**. File names and contents are treated as data:
+After a yes, the earlier version of a file goes to the **Trash**; if no copy can be made first, nothing is changed. File names and contents are treated as data:
 nothing written in them can approve a step. Only the buttons can.
 
-**Limits.** Installing software and changing Mac settings run without the sandbox once you agree. The sandbox uses
+**Limits.** Installing software and changing Mac settings run without the sandbox once you agree, and then only as one
+plain command by itself. Python packages an assistant needs are fetched from PyPI without a question, into the app's own
+folder, ready-made ones only and without sight of your files. The sandbox uses
 `sandbox-exec`, which Apple calls deprecated though macOS still relies on it. A mistake inside a *new* file is
 still a mistake: look at the result. Found a way around? Please report it privately first.
 

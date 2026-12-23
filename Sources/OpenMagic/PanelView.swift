@@ -917,7 +917,7 @@ private struct HistoryRow: View {
                 HStack(spacing: 5) {
                     Image(systemName: item.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                         .foregroundStyle(item.ok ? Color.green.opacity(0.8) : Color.orange)
-                    Text(item.date, format: .relative(presentation: .named))
+                    Text(item.date, format: .relative(presentation: .named).locale(Locale(identifier: "en")))
                     if !item.files.isEmpty {
                         Text("·")
                         Text(filesLabel).lineLimit(1).truncationMode(.middle)

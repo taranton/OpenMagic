@@ -53,6 +53,10 @@ public enum Risk {
         /// needs extra rights must not carry them along.
         public var otherPrograms: [String] = []
 
+        /// One plain command and nothing else, with every word readable: only such a step may get
+        /// rights beyond the sandbox.
+        public var single = false
+
         public func has(_ kinds: Kind...) -> Bool { reasons.contains { kinds.contains($0.kind) } }
         public var texts: [String] { reasons.map(\.text) }
     }
@@ -70,18 +74,18 @@ public enum Risk {
         /// … and new files may appear in these.
         public var saveFolders: [String] = []
         /// Results this task made itself: replacing or deleting them loses nothing of the user's.
-        public var ownResults: Set<String> = []
+        public var own = Own()
         public init(vars: [String: String] = [:], safeRoots: [String] = [], trustedScripts: [String: String] = [:],
-                    workFolders: [String] = [], saveFolders: [String]? = nil, ownResults: Set<String> = []) {
+                    workFolders: [String] = [], saveFolders: [String]? = nil, own: Own = Own()) {
             self.vars = vars; self.safeRoots = safeRoots; self.trustedScripts = trustedScripts
-            self.workFolders = workFolders; self.saveFolders = saveFolders ?? workFolders; self.ownResults = ownResults
+            self.workFolders = workFolders; self.saveFolders = saveFolders ?? workFolders; self.own = own
         }
 
         /// Resolves symlinks first, so a link planted in the scratch folder does not count as "own".
         public func owns(_ p: String) -> Bool {
             let real = Paths.canonical(p)
-            if safeRoots.contains(where: { Paths.isInside(real, Paths.canonical($0)) }) { return true }
-            return ownResults.contains { Paths.isInside(real, $0) }
+            if safeRoots.contains(where: { Paths.isInside(real, Paths.canonical($0, followLast: false)) }) { return true }
+            return own.holds(real)
         }
         /// May be read without asking.
         public func covers(_ p: String) -> Bool {
@@ -108,7 +112,18 @@ public enum Risk {
         out.createsEnvironment = ctx.createsEnvironment
         out.mentioned = ctx.mentioned
         out.otherPrograms = ctx.others
+        out.single = isSingle(command)
         return out
+    }
+
+    private static func isSingle(_ command: String) -> Bool {
+        let p = parse(command)
+        guard p.commands.count == 1, p.substitutions.isEmpty, let c = p.commands.first, c.heredoc.isEmpty else { return false }
+        func plain(_ w: Word) -> Bool {
+            let t = w.text.replacingOccurrences(of: #"\$(\{MAGIC_[A-Z]+\}|MAGIC_[A-Z]+\b)"#, with: "", options: .regularExpression)
+            return !w.glob && !w.brace && !(w.dynamic && (t.contains("$") || t.contains("`")))
+        }
+        return c.words.allSatisfy(plain) && c.redirects.allSatisfy { plain($0.target) }
     }
 
     /// A `write_file` call: needs a yes when it would replace a file or leave the chosen folder.
@@ -121,7 +136,7 @@ public enum Risk {
         }
         if let kind = Paths.kind(path) {
             out.reasons.append(Reason(.overwrite, kind == .folder ? "writes a file over an existing folder: \(display(path))"
-                : "replaces the existing file \(display(path)) with new content", targets: [path]))
+                : "replaces the existing file \(display(path)) with new content", targets: withDestinations(.overwrite, [path])))
         }
         return out
     }
@@ -392,7 +407,7 @@ public enum Risk {
         init(cwd: String, ws: Workspace) { self.cwd = cwd; self.ws = ws }
 
         mutating func add(_ kind: Kind, _ text: String, _ targets: [String]? = nil, subject: String = "") {
-            reasons.append(Reason(kind, text, targets: targets, subject: subject))
+            reasons.append(Reason(kind, text, targets: Risk.withDestinations(kind, targets), subject: subject))
             if [.install, .system, .stopPrograms].contains(kind) { others.removeAll { $0 == program } }
         }
         mutating func absorb(_ sub: Context, prefix: String = "") {
@@ -561,6 +576,8 @@ public enum Risk {
 
         case "sudo", "doas", "su", "login":
             ctx.refused = "Administrator rights (\(name)) are never available here. Do the task without them, or say that it cannot be done."
+        case "security":
+            ctx.refused = "Keys and passwords are never available here."
         case "rm", "rmdir", "unlink", "srm", "shred", "trash", "gio":
             let pos = positional(args)
             let ts = targets(pos, ctx)
@@ -592,7 +609,7 @@ public enum Risk {
             ctx.add(.stopPrograms, "stops running programs (\(clean(argText.joined(separator: " "))))", subject: argText.last ?? "")
         case "launchctl", "systemsetup", "networksetup", "scutil", "pmset", "nvram", "csrutil", "spctl",
              "tmutil", "diskutil", "hdiutil", "dd", "mkfs", "newfs_apfs", "newfs_hfs", "fdisk", "gpt", "asr",
-             "shutdown", "reboot", "halt", "crontab", "at", "batch", "security", "dscl", "dseditgroup", "sysadminctl", "profiles",
+             "shutdown", "reboot", "halt", "crontab", "at", "batch", "dscl", "dseditgroup", "sysadminctl", "profiles",
              "softwareupdate", "mas", "tccutil", "lsregister", "pluginkit", "kextload", "kextunload", "installer", "bless", "fdesetup",
              "firmwarepasswd", "systemextensionsctl", "mount", "umount", "automator", "ssh-keygen":
             if name == "tmutil", ["listbackups", "listlocalsnapshots", "latestbackup", "status", "version"].contains(argText.first ?? "") { return }
@@ -1464,6 +1481,15 @@ public enum Risk {
             }
         }
         return nil
+    }
+
+    /// Writing through a link changes the file it leads to: that one is named and saved too.
+    static func withDestinations(_ kind: Kind, _ targets: [String]?) -> [String]? {
+        guard [.overwrite, .edit, .append, .permissions].contains(kind), let targets else { return targets }
+        return targets.flatMap { p -> [String] in
+            let link = Paths.canonical(p, followLast: false), real = Paths.canonical(p)
+            return link != real && Paths.kind(link) != nil ? [p, real] : [p]
+        }
     }
 
     /// Existing items that are not the app's own.

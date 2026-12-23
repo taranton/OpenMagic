@@ -18,19 +18,26 @@ public struct Workspace: Sendable {
 
     public func prepare() {
         let fm = FileManager.default
-        for u in [skills, tools, tmpRoot, backups] { try? fm.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) }
+        makeFolders()
         installSkills()
-        // Scratch left behind by a crash. Backups are kept for a week: they are the only copy when
-        // the app stopped before it could hand them to the Trash.
-        clear(tmpRoot, olderThan: 6 * 3600)
-        clear(backups, olderThan: 7 * 86400)
+        // Scratch left behind by a crash.
+        for u in old(tmpRoot, 6 * 3600) { try? fm.removeItem(at: u) }
+        // Copies left behind by a crash may be the only ones: they go to the Trash, never away.
+        for u in old(backups, 3600) {
+            if u.lastPathComponent.hasPrefix("write-") { try? fm.removeItem(at: u) } else { try? Backup.moveToTrash(u) }
+        }
     }
 
-    private func clear(_ folder: URL, olderThan seconds: TimeInterval) {
-        let fm = FileManager.default
-        for u in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? [] {
-            let date = (try? u.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
-            if Date().timeIntervalSince(date) > seconds { try? fm.removeItem(at: u) }
+    private func makeFolders() {
+        for u in [skills, tools, tmpRoot, backups] {
+            if !Paths.isRealFolder(u.path) { unlink(u.path) }      // a link or a file in its place
+            try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
+    }
+
+    private func old(_ folder: URL, _ seconds: TimeInterval) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []).filter {
+            Date().timeIntervalSince((try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()) > seconds
         }
     }
 
@@ -46,13 +53,14 @@ public struct Workspace: Sendable {
     }
 
     public func newTaskFolder() -> URL {
+        makeFolders()       // the first task may come before `prepare` is through
         let u = tmpRoot.appendingPathComponent(UUID().uuidString.prefix(8).lowercased(), isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
-        return u
+        return URL(fileURLWithPath: Paths.canonical(u.path), isDirectory: true)
     }
 
     public func removeTaskFolder(_ u: URL) {
-        guard u.deletingLastPathComponent().standardizedFileURL.path == tmpRoot.standardizedFileURL.path else { return }
+        guard Paths.canonical(u.deletingLastPathComponent().path) == Paths.canonical(tmpRoot.path) else { return }
         try? FileManager.default.removeItem(at: u)
     }
 
@@ -103,7 +111,7 @@ extension Scope {
             } else if !readable.contains(parent) { readable.append(parent) }
             for f in add where !folders.contains(f) && f != "/" { folders.append(f) }
         }
-        ownWritable = [task.path, workspace.tools.path]
+        ownWritable = [task.path, workspace.tools.path].map { Paths.canonical($0, followLast: false) }
         ownReadable = [workspace.venv.path, workspace.skills.path]
         // Command-line programs the user installed in the home folder.
         toolchains = path.split(separator: ":").map(String.init).filter { Paths.isInside(Paths.canonical($0), Paths.home) }

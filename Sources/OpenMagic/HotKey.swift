@@ -60,12 +60,40 @@ struct ShortcutField: View {
     @State private var monitor: Any?
 
     var body: some View {
-        HStack {
-            Button(monitor != nil ? "Press the keys…" : shortcut?.label ?? "None") { monitor == nil ? start() : stop() }
-                .frame(minWidth: 120)
-            if shortcut != nil, monitor == nil { Button("Turn off") { shortcut = nil } }
+        HStack(spacing: 8) {
+            if shortcut != nil, monitor == nil {
+                Button { shortcut = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
+                    .buttonStyle(.plain).help("Turn off").accessibilityLabel("Turn the shortcut off")
+            }
+            Button { monitor == nil ? start() : stop() } label: {
+                HStack(spacing: 4) {
+                    if monitor != nil { Text("Press the keys…").font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 6).frame(height: 24) }
+                    else if let s = shortcut { ForEach(Array(caps(s.label).enumerated()), id: \.offset) { _, c in cap(c) } }
+                    else { Text("Set shortcut…").font(.system(size: 12)).padding(.horizontal, 6).frame(height: 24) }
+                }
+                .padding(4)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.05)))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(monitor != nil ? AnyShapeStyle(Style.gradient) : AnyShapeStyle(Color.clear), lineWidth: 1.5))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Click, then press a new combination")
+            .accessibilityLabel("Shortcut \(shortcut?.label ?? "none"), change")
         }
         .onDisappear(perform: stop)
+        // Closing the window or clicking elsewhere ends it, or the shortcut would stay off.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in if monitor != nil { stop() } }
+    }
+
+    /// "⌃⌥Space" → ⌃, ⌥, Space
+    private func caps(_ l: String) -> [String] {
+        let mods = l.prefix { "⌃⌥⇧⌘".contains($0) }
+        return mods.map(String.init) + [String(l.dropFirst(mods.count))]
+    }
+    private func cap(_ t: String) -> some View {
+        Text(t).font(.system(size: 13, weight: .medium, design: .rounded))
+            .padding(.horizontal, 7).frame(minWidth: 26, minHeight: 24)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)).shadow(color: .black.opacity(0.22), radius: 0.5, y: 0.8))
     }
 
     private func start() {
@@ -78,7 +106,8 @@ struct ShortcutField: View {
         }
     }
     private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
+        guard let m = monitor else { return }
+        NSEvent.removeMonitor(m)
         monitor = nil
         HotKey.shared.register(shortcut)
     }

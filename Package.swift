@@ -6,7 +6,8 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         // Everything that decides and does: risk check, sandbox, agent loop, model connections.
-        .target(name: "MagicCore"),
+        .target(name: "CSandbox"),
+        .target(name: "MagicCore", dependencies: ["CSandbox"]),
         // The menu-bar app: panel, settings, Finder.
         .executableTarget(name: "OpenMagic", dependencies: ["MagicCore"]),
         // Developer tool: runs one task from Terminal with preset answers. Not part of the app.

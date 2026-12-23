@@ -36,13 +36,17 @@ public struct Phrases: Sendable {
     public func fact(_ r: Risk.Reason, in base: String = "") -> String {
         let row = Self.facts[r.kind]!
         // Files with the same name in different folders are shown with their folder.
-        var paths: [String] = []
-        for t in r.targets ?? [] where !paths.contains(t) { paths.append(t) }
+        var seen = Set<String>()
+        var paths = (r.targets ?? []).map { base.isEmpty ? $0 : Paths.canonical($0, followLast: false) }.filter { seen.insert($0).inserted }
+        // What moves, not the places it goes to.
+        if r.kind == .move { let there = paths.filter { Paths.kind($0) != nil }; if !there.isEmpty { paths = there } }
         let last = paths.map { ($0 as NSString).lastPathComponent }
+        let count = Dictionary(last.map { ($0, 1) }, uniquingKeysWith: +)
         var names = zip(paths, last).map { p, n in
             if !base.isEmpty, p.hasPrefix(base + "/") { return Risk.clean(String(p.dropFirst(base.count + 1)), limit: 70) }
+            if !base.isEmpty { return Risk.clean(Risk.display(p), limit: 110) }      // elsewhere: say where
             let folder = (((p as NSString).deletingLastPathComponent) as NSString).lastPathComponent
-            return Risk.clean(last.filter { $0 == n }.count > 1 ? folder + "/" + n : n, limit: 70)
+            return Risk.clean(count[n]! > 1 ? folder + "/" + n : n, limit: 70)
         }
         if [.saveOutside, .readOutside].contains(r.kind) { names = (r.targets ?? []).map { Risk.clean(Risk.display($0), limit: 110) } }
         if names.isEmpty, !r.subject.isEmpty { names = [Risk.clean(r.subject, limit: 80)] }

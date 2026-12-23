@@ -15,7 +15,7 @@ enum App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var item: NSStatusItem!
+    private(set) var item: NSStatusItem!
     private let services = ServicesProvider()
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -23,9 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = mainMenu()
         NSApp.servicesProvider = services
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let icon = NSImage(systemSymbolName: "wand.and.sparkles", accessibilityDescription: App.name) ?? NSImage(systemSymbolName: "sparkles", accessibilityDescription: App.name)
-        icon?.isTemplate = true
-        item.button?.image = icon
+        item.button?.image = Star.menuBarIcon(App.name)
         item.button?.toolTip = App.name
         item.button?.target = self
         item.button?.action = #selector(clicked)
@@ -49,9 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         let open = menu.addItem(withTitle: "New Task", action: #selector(openPanel), keyEquivalent: "")
         if #available(macOS 14.4, *), let s = Settings.shared.shortcut { open.subtitle = s.label }
-        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        open.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit \(App.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit \(App.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         for i in menu.items where i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
         item.menu = menu
         item.button?.performClick(nil)

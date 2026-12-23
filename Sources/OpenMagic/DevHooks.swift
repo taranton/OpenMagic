@@ -22,6 +22,11 @@ enum DevHooks {
                 case "settings": SettingsWindow.show(parts.dropFirst().first.flatMap(SettingsView.Page.init) ?? .model, quietly: true)
                 case "provider": Settings.shared.provider = Provider(rawValue: parts.last ?? "") ?? .compatible
                 case "look": NSApp.appearance = NSAppearance(named: parts.last == "dark" ? .darkAqua : .aqua)
+                case "icon":      // where the menu-bar icon is and whether it can be seen
+                    if let b = (NSApp.delegate as? AppDelegate)?.item.button, let w = b.window {
+                        let at = "frame \(w.frame) visible \(w.occlusionState.contains(.visible)) image \(b.image?.size ?? .zero)"
+                        try? at.write(toFile: parts.last ?? "", atomically: true, encoding: .utf8)
+                    }
                 default: break
                 }
             }

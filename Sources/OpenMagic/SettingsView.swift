@@ -332,7 +332,7 @@ struct SettingsView: View {
             line
             point("keyboard", Style.spectrum[1], "Press the shortcut", "With files selected. macOS asks once whether \(App.name) may see the selection in Finder.")
             line
-            point("wand.and.sparkles", .pink, "Click the wand in the menu bar", "It takes the selected files too. Right-click it for settings.")
+            point("menubar.rectangle", .pink, "Click the star in the menu bar", "It takes the selected files too. Right-click it for settings.")
         }
     }
 

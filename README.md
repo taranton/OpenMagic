@@ -15,7 +15,7 @@ Status: early version. Keep backups of important files.
 
 1. Select files in Finder, right-click → **Services → OpenMagic**; or
 2. press **⌃⌥M** (you can change it) with files selected; or
-3. click the wand in the menu bar.
+3. click the star in the menu bar.
 
 For 2 and 3 macOS asks once whether the app may talk to Finder. That is how it learns what is selected.
 

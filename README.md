@@ -1,83 +1,112 @@
 # OpenMagic
 
-Right-click files in Finder, say what you want in your own words, and an AI assistant does it on your Mac.
+**English** · [Українська](README.uk.md)
 
-> "Compress this video to under 100 MB" · "Merge these PDFs, the contract first" · "Convert these photos to JPG in a new folder"
+**Right-click a file on your Mac, say what you want, and it gets done.**
 
-- **Several steps, not one command.** It looks at the files, picks a way, does it, checks the result and tells you.
-- **Your model.** A local one through Ollama, LM Studio or any OpenAI-compatible server, or OpenAI, Anthropic, Google Gemini with your own key, or your ChatGPT plan.
-- **Asks in plain language.** Before anything is deleted, replaced, moved or installed you see which files and what happens to them.
-- **Small.** A native menu-bar app under 5 MB, with no bundled browser, no account and no tracking.
+https://github.com/user-attachments/assets/5b69504b-1396-4f08-9568-c064def03701
 
-![A video on its way under 100 MB, and the result](docs/task.png)
+The other day I had to send a video, and it was too big. My new Mac had nothing that could shrink it. It is always
+something like that: a PDF that should be a Word file, a long recording to cut, two clips to join. Each time you look
+for another app, or upload your file to some website.
 
-The app speaks English and Ukrainian: Ukrainian on a Mac set to Ukrainian, English on any other, or as you choose in
-Settings → General. You can write your request in any language the model knows.
+So I made one app where you just ask:
 
-Status: early version. Keep backups of important files.
+> "Make this video smaller than 100 MB"
+>
+> "Merge these two PDFs, the contract first"
+>
+> "Turn these photos into JPG and put them in a new folder"
 
-## Install
+OpenMagic looks at your files, picks the right tools, runs them and checks the result. You don't need to know any
+commands. It is free, and the code is open.
 
-Download the `.dmg` from [Releases](../../releases), open it and drag OpenMagic to Applications. It is signed and
-checked by Apple. macOS 14 or newer, Apple silicon or Intel (Intel has had little testing so far).
+## Is it safe?
 
-A short introduction opens the first time. After that the app lives in the menu bar as a star; connect a model as described below.
+This was the part I cared about most.
 
-## Open it
+- **Your originals stay.** New files appear next to the old ones.
+- **It asks before anything risky.** If it wants to delete, replace or move something, it stops and tells you in plain
+  words which files and what will happen. Even after your yes, the old version goes to the Trash.
+- **Your Mac holds the leash.** The tools run in a locked box made by macOS: they can't touch your other files,
+  go online or read your passwords, unless you allow that one step.
 
-1. Select files in Finder, right-click → **Services → OpenMagic**; or
-2. press **⌃⌥M** (you can change it) with files selected; or
-3. click the star in the menu bar.
+![OpenMagic asks before it deletes a file](docs/question.png)
 
-For 2 and 3 macOS asks once whether the app may talk to Finder. That is how it learns what is selected.
+It is still an early version, and AI makes mistakes. Keep copies of important files and look at the result.
 
-## Set up a model
+## Try it
 
-Open Settings from the gear in the panel or by right-clicking the menu-bar icon.
+1. Download the `.dmg` from [Releases](../../releases), open it and drag OpenMagic to Applications. The app is signed
+   and checked by Apple.
+2. Open it. A short introduction shows how it works, and a star appears in the menu bar.
+3. Connect an AI in Settings (see below).
+4. Right-click a file in Finder → **Services → OpenMagic**, and write what you want.
 
-![The settings window](docs/settings.png)
+You can also press **⌃⌥M** with files selected, or click the star.
 
-| Connection | What you need |
+You need macOS 14 or newer. It is built for Apple silicon and Intel, but I have hardly tested it on Intel yet, so tell
+me how it goes.
+
+## Which AI does the work?
+
+You choose:
+
+- **One on your own Mac**, with [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai). Free, and nothing
+  leaves your computer.
+- **Your ChatGPT plan.** Just sign in.
+- **A key** from OpenAI, Anthropic, Google Gemini, OpenRouter and other services.
+
+With an AI from the internet, your request, the file names and whatever it reads to do the job go to that company.
+OpenMagic itself has no account, no ads and no tracking.
+
+<details>
+<summary>Addresses and settings</summary>
+
+| | What to enter |
 |---|---|
-| Ollama | `http://localhost:11434/v1`. Raise its context size to at least 16k: the default is too short for this |
+| Ollama | `http://localhost:11434/v1`. Raise the context size to at least 16k, the default is too short |
 | LM Studio | `http://localhost:1234/v1`, with a model loaded and a context of at least 16k |
-| Own server, or OpenRouter, Groq, Mistral, DeepSeek and other services with an OpenAI-compatible address | its address, and a key if it wants one |
-| OpenAI, Anthropic, Gemini | your key, kept in the macOS Keychain |
-| ChatGPT plan | sign in on OpenAI's page |
+| Your own server or another service | its OpenAI-compatible address, and a key if it wants one |
 
-The model has to be able to *use tools*. **Check connection** tries it and says so. A 4B model manages simple
-jobs; bigger ones make fewer mistakes.
+The model must be able to use tools. **Check connection** in Settings tries it and tells you. Small models (about 4B)
+manage simple jobs, bigger ones make fewer mistakes. Keys are kept in the macOS Keychain.
 
-With a model on your Mac nothing leaves it. With any other, your request, the file names and what the
-assistant reads to do the task go to that provider.
+![Settings](docs/settings.png)
 
-## How your files are protected
+</details>
 
-![The app asks before it deletes a file](docs/question.png)
+## Good to know
 
-Two layers that do not depend on the model behaving well:
+- Pictures, PDF, archives and simple video jobs work right away. MP3, GIF, joining videos and an exact size need
+  `ffmpeg`. If you have Homebrew, the app offers to install it.
+- The app speaks English and Ukrainian. You can write to it in any language your AI knows.
 
-1. **Before each command** the app reads it and works out what it would do. Deleting, replacing, moving,
-   changing, using the internet, installing, controlling other apps, or anything it does not recognise needs your yes.
-2. **While it runs** macOS itself holds the command inside a sandbox: files that existed before are locked, new
-   ones can only appear next to the files you picked, there is no internet, and passwords, keys, mail and
-   browser data cannot be read. Your yes opens only what you were asked about.
+<details>
+<summary>How the protection works, and its limits</summary>
 
-After a yes, the earlier version of a file goes to the **Trash**; if no copy can be made first, nothing is changed. File names and contents are treated as data:
-nothing written in them can approve a step. Only the buttons can.
+Two layers, and neither depends on the AI behaving well:
 
-**Limits.** Installing software and changing Mac settings run without the sandbox once you agree, and then only as one
-plain command by itself. Python packages an assistant needs are fetched from PyPI without a question, into the app's own
-folder, ready-made ones only and without sight of your files. The sandbox uses
-`sandbox-exec`, which Apple calls deprecated though macOS still relies on it. A mistake inside a *new* file is
-still a mistake: look at the result. Found a way around? Please report it privately first.
+1. **Before each command** the app reads it and works out what it would do. Deleting, replacing, moving, going online,
+   installing, controlling other apps, or anything it does not recognise needs your yes.
+2. **While it runs**, macOS holds the command in a sandbox. Files that were there before are locked, new ones can only
+   appear next to the files you picked, there is no internet, and passwords, keys, mail and browser data can't be read.
+   Your yes opens only what you were asked about.
 
-**Without extra programs** pictures, PDF (also into Word, as text), archives and simple video jobs work with what macOS has. MP3, GIF,
-joining videos and a finer choice of size need `ffmpeg`; the app offers to install it through Homebrew if you have that.
+If a copy can't be put in the Trash first, nothing is changed. Text inside your files can't approve a step, only the
+buttons can.
 
-## Build and test
+The limits: installing software and changing Mac settings run without the sandbox once you agree, one plain command at
+a time. Python packages come from PyPI without a question, into the app's own folder, ready-made ones only and without
+sight of your files. The sandbox uses `sandbox-exec`, which Apple calls deprecated though macOS still relies on it.
 
-Xcode 16 or newer, macOS 14 or newer:
+Found a way around it? Please report it privately first.
+
+</details>
+
+## Build it yourself
+
+You need Xcode 16 or newer.
 
 ```bash
 Scripts/build.sh
@@ -87,15 +116,16 @@ Scripts/build.sh
 Scripts/test.sh
 ```
 
-A signed disk image for other people's Macs, with your own Developer ID and a saved `notarytool` profile:
+The tests need no AI and no internet. To make a signed disk image with your own Developer ID and a saved `notarytool`
+profile:
 
 ```bash
 SIGN_ID="Developer ID Application: …" NOTARY_PROFILE=name Scripts/release.sh
 ```
 
-The tests need no model and no internet. They cover the command check, the sandbox with real commands on throwaway
-files, the message formats of all providers, the sign-in, the settings and the question card.
+## Tell me what broke
 
-## Licence
+Bug reports and ideas are welcome in [Issues](../../issues). The most useful ones say what you asked for, which AI you
+used and what happened.
 
-MIT. See [THIRD_PARTY.md](THIRD_PARTY.md) for the programs it can use.
+Licence: MIT. The programs OpenMagic can use are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

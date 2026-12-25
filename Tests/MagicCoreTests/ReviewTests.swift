@@ -125,18 +125,23 @@ import TestSupport
         #expect(ChatConversation.leakedCall("<tool_call>{\"name\":\"run_command\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\"}\"}</tool_call>")?.arguments == "{\"command\":\"ls\"}")
     }
 
-    /// A program that leaves its group and session still ends with the step.
+    /// A program that leaves its group and session still ends with the step. Looks for the program
+    /// itself: how long a step takes differs a lot from one Mac to another.
     @Test func independentChildrenAreStopped() async throws {
         let f = Fixture()
-        let py = "import subprocess; subprocess.Popen(['/bin/sh','-c','sleep 2; echo late > late.txt'], start_new_session=True, stdout=OUT, stderr=OUT)"
-        let start = Date()
-        for out in ["subprocess.DEVNULL", "None"] {
-            let r = await f.contained("/usr/bin/python3 -c \"\(py.replacingOccurrences(of: "OUT", with: out))\"")
+        for (i, out) in ["subprocess.DEVNULL", "None"].enumerated() {
+            let nap = "sleep 60.\(getpid())\(i)"
+            let py = "import subprocess; subprocess.Popen(['/bin/sh','-c','echo x > started\(i).txt; \(nap); echo late'], start_new_session=True, stdout=\(out), stderr=\(out)); import time; time.sleep(0.5)"
+            let start = Date()
+            let r = await f.contained("/usr/bin/python3 -c \"\(py)\"")
             #expect(r.ok, "\(r.output)")
+            #expect(Date().timeIntervalSince(start) < 30)
+            #expect(f.exists("started\(i).txt"))
+            let look = Process()
+            look.executableURL = URL(fileURLWithPath: "/usr/bin/pkill"); look.arguments = ["-9", "-f", nap]
+            try look.run(); look.waitUntilExit()
+            #expect(look.terminationStatus == 1, "still running: \(nap)")      // 1: there was nothing to stop
         }
-        #expect(Date().timeIntervalSince(start) < 8)
-        try await Task.sleep(for: .seconds(2.5))
-        #expect(!f.exists("late.txt"))
     }
 
     /// A step with extra rights is one plain command, and passwords are never an option.

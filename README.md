@@ -2,6 +2,8 @@
 
 **English** · [Українська](README.uk.md)
 
+[![tests](https://github.com/taranton/OpenMagic/actions/workflows/tests.yml/badge.svg)](https://github.com/taranton/OpenMagic/actions/workflows/tests.yml)
+
 **Right-click a file on your Mac, say what you want, and it gets done.**
 
 https://github.com/user-attachments/assets/e2782437-337f-4b0a-a813-8430028eef68
@@ -30,6 +32,9 @@ This was the part I cared about most.
   words which files and what will happen. Even after your yes, the old version goes to the Trash.
 - **Your Mac holds the leash.** The tools run in a locked box made by macOS: they can't touch your other files,
   go online or read your passwords, unless you allow that one step.
+
+I didn't want to just hope this works, so there are more than a hundred automatic [tests](Tests). Many of them try to do
+something bad on purpose: delete a file, go online, read a password. The app has to ask first or stop it.
 
 ![OpenMagic asks before it deletes a file](docs/question.png)
 

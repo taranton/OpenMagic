@@ -4,7 +4,7 @@
 
 **Right-click a file on your Mac, say what you want, and it gets done.**
 
-https://github.com/user-attachments/assets/5b69504b-1396-4f08-9568-c064def03701
+https://github.com/user-attachments/assets/e2782437-337f-4b0a-a813-8430028eef68
 
 The other day I had to send a video, and it was too big. My new Mac had nothing that could shrink it. It is always
 something like that: a PDF that should be a Word file, a long recording to cut, two clips to join. Each time you look

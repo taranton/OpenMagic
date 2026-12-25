@@ -8,7 +8,7 @@ set -euo pipefail
 cd "${0:A:h}/.."
 NAME="${APP_NAME:-OpenMagic}"
 ID="${APP_ID:-org.openmagic.app}"
-VERSION="${VERSION:-0.1.1}"
+VERSION="${VERSION:-0.1.2}"
 
 args=(-c release --product OpenMagic)
 # No folder names of the computer it was built on inside the program.

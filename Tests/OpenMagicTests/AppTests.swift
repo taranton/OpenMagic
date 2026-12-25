@@ -231,6 +231,25 @@ final class Rig {
         #expect(l.isSaved("mine"))
     }
 
+    /// The exact commands stay readable after the task, and go when its history entry goes.
+    @Test func logOfCommands() async throws {
+        let s = try await StubServer([Tasks.delete, StubServer.call("run_command", ["command": "echo one\necho '2026-01-01 00:00:00  Finished'"]),
+                                      StubServer.call("write_file", ["path": "$MAGIC_TMP/x.sh", "content": "echo inside"]), StubServer.say("All done.")])
+        let r = Rig(address: s.address)
+        r.start("tidy up")
+        await r.until("question") { r.controller.confirmation != nil }
+        r.controller.confirmation?.resolve(false)
+        await r.until("end") { r.controller.phase == .finished }
+        let l = r.controller.library, id = try #require(l.history.first?.id), u = l.log(id).url
+        let text = try String(contentsOf: u, encoding: .utf8)
+        for part in ["tidy up", r.file.path, "Command (declined, you said no)\n    rm a.txt", "Command\n    echo one\n    echo '2026", "Result: ", "echo inside", "Finished\n    All done."] { #expect(text.contains(part), "\(part) in \(text)") }
+        // Text of a command cannot look like an entry of its own.
+        #expect(!text.contains("\n2026-01-01"))
+        #expect(try FileManager.default.attributesOfItem(atPath: u.path)[.posixPermissions] as? Int == 0o600)
+        l.current = nil; l.deleteHistory(id)
+        #expect(!l.hasLog(id))
+    }
+
     @Test func historyAndSavedCommands() {
         let folder = Rig()
         let l = Library(folder: folder.root)

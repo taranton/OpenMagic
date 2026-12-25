@@ -21,6 +21,7 @@ public enum Risk {
         case internet                                             // send or fetch data
         case program                                              // cannot be checked; stays contained
         case install, system, automation, stopPrograms            // need more than the sandbox allows
+        case keep                                                 // leave a helper script for later tasks
     }
 
     public struct Reason: Sendable, Equatable {

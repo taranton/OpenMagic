@@ -19,10 +19,11 @@ import TestSupport
 
     @Test func aReplacedScratchFolderStopsTheTask() async throws {
         let f = Fixture(), before = f.snapshot
-        let (a, _) = f.agent(true)
+        let (a, _) = f.agent(true), copy = f.workspace.newTaskFolder()
         try FileManager.default.moveItem(at: f.workspace.tools, to: f.root.appendingPathComponent("elsewhere"))
         try FileManager.default.createSymbolicLink(atPath: f.workspace.tools.path, withDestinationPath: f.outside)
-        #expect(await a.command("echo x > \"$MAGIC_TOOLS/private.txt\"").forModel.contains("replaced"))
+        _ = await a.command("echo x > \"$MAGIC_TOOLS/private.txt\"")
+        #expect(!Keep(real: f.workspace.tools, copy: copy).save([Keep.File(name: "private.txt", data: Data("x".utf8), text: "x", runs: false)]))
         #expect(f.snapshot == before)
         f.workspace.prepare()
         #expect(Paths.isRealFolder(f.workspace.tools.path) && f.snapshot == before)

@@ -59,6 +59,9 @@ final class Controller: ObservableObject {
     private var commands: [String] = []
     private var steps = 0
     private var replacing = false
+    /// The answer to the last question, until the step it was about is written to the log.
+    private var answered: Bool?
+    private var started = false
 
     init(settings: Settings, folder: URL, panel: MagicPanel?) {
         self.settings = settings; self.panel = panel
@@ -152,6 +155,9 @@ final class Controller: ObservableObject {
         phase = .running
         status = phrases[.working]
         let id = taskID
+        library.current = id; answered = nil; started = false
+        let log = library.log(id)
+        log.add("Task, for \(settings.connection.model)", text + (files.isEmpty || commands.count > 1 ? "" : "\n\nFiles:\n" + files.map(\.path).joined(separator: "\n")))
         let agent = self.agent ?? Agent(items: files, workspace: workspace, connection: settings.connection, language: settings.languageCode, handlers: .init(
             ask: { q in await self.ask(q, task: id) },
             event: { e in DispatchQueue.main.async { self.handle(e, task: id) } }))
@@ -177,6 +183,7 @@ final class Controller: ObservableObject {
     private func finish(reply: String, ok: Bool) {
         phase = .finished; status = ""; task = nil
         guard !commands.isEmpty else { return }
+        library.log(taskID).add(ok ? "Finished" : "Ended without finishing", reply)
         library.record(HistoryItem(id: taskID, date: Date(), files: files.map(\.path), commands: commands, reply: reply, ok: ok, steps: steps))
     }
 
@@ -190,6 +197,7 @@ final class Controller: ObservableObject {
             let problem = await agent.replace(original, with: m.url)
             guard !Task.isCancelled, id == taskID else { return }
             await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+            library.log(id).add(problem == nil ? "You replaced the original with the result" : "The original was not replaced", "\(m.url.path)\n→ \(original.path)")
             if let problem { entries.append(.note(UUID(), problem)) }
             else if let i = entries.firstIndex(where: { $0.id == entry }), case .made(_, var all) = entries[i], let k = all.firstIndex(of: m) {
                 all[k].url = original; all[k].replaces = nil
@@ -222,8 +230,13 @@ final class Controller: ObservableObject {
         guard id == taskID, phase == .running else { return }
         switch e {
         case .activity(let k): status = phrases[k] + (phrases[k].hasSuffix("…") ? "" : "…")
-        case .step(let s): entries.append(.step(s.id, s)); steps += 1
-        case .answered(let yes): entries.append(.decision(UUID(), yes))
+        case .running(let command):
+            // Written before it runs: stopping the task half-way must not hide it.
+            library.log(id).add(answered == true ? "Command (you said yes)" : "Command", command); started = true; answered = nil
+        case .step(let s):
+            entries.append(.step(s.id, s)); steps += 1
+            library.log(id).add(s, allowed: answered, started: started); answered = nil; started = false
+        case .answered(let yes): entries.append(.decision(UUID(), yes)); answered = yes
         case .kept(let folder): entries.append(.note(UUID(), L("The Trash did not take the earlier version. It is in \(folder)", "Смітник не прийняв попередню версію. Вона тут: \(folder)")))
         case .trashed(let names): entries.append(.note(UUID(), "🗑 " + names.map { Risk.clean($0, limit: 60) }.joined(separator: ", ")))
         }

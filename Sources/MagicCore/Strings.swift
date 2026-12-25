@@ -36,7 +36,7 @@ public struct Phrases: Sendable {
 
     public enum Key: String, CaseIterable, Sendable {
         case title, yes, no, details, comment, allowed, declined, more
-        case trash, noUndo, partial, contained, unlimited
+        case trash, noUndo, partial, contained, unlimited, later
         case working, waiting, steps, hide
         case look, learn, tools, helper, video, images, document, files, save
         case show, replace, original
@@ -62,6 +62,7 @@ public struct Phrases: Sendable {
             return Risk.clean(count[n]! > 1 ? folder + "/" + n : n, limit: 70)
         }
         if [.saveOutside, .readOutside].contains(r.kind) { names = (r.targets ?? []).map { Risk.clean(Risk.display($0), limit: 110) } }
+        if r.kind == .keep { names = (r.targets ?? []).map { Risk.clean($0, limit: 70) } }
         if names.isEmpty, !r.subject.isEmpty { names = [Risk.clean(r.subject, limit: 80)] }
         guard !names.isEmpty else { return row.unknown[column] }
         var list = names.prefix(4).map { "“\($0)”" }.joined(separator: ", ")
@@ -84,6 +85,7 @@ public struct Phrases: Sendable {
         .partial: ["The app cannot promise that this can be undone.", "Програма не може обіцяти, що це вдасться скасувати.", "Приложение не может обещать, что это удастся отменить.", "Aplikacja nie gwarantuje, że da się to cofnąć.", "Die App kann nicht versprechen, dass sich das rückgängig machen lässt.", "L'app ne peut pas garantir que ce soit réversible.", "La app no puede asegurar que se pueda deshacer.", "L'app non può garantire che si possa annullare."],
         .contained: ["It can only add new files; what you already have stays closed to it.", "Це може лише додати нові файли; наявні залишаться закритими.", "Это может только добавить новые файлы, существующие останутся закрытыми.", "Może tylko dodać nowe pliki; istniejące pozostaną zamknięte.", "Es kann nur neue Dateien anlegen; Vorhandenes bleibt gesperrt.", "Cela peut seulement ajouter des fichiers ; les vôtres restent verrouillés.", "Solo puede añadir archivos nuevos; los que ya tienes quedan cerrados.", "Può solo aggiungere file nuovi; quelli esistenti restano chiusi."],
         .unlimited: ["This step runs without the app's safety limits.", "Цей крок виконується без захисних обмежень програми.", "Этот шаг выполняется без защитных ограничений приложения.", "Ten krok działa bez ograniczeń ochronnych aplikacji.", "Dieser Schritt läuft ohne die Schutzgrenzen der App.", "Cette étape s'exécute sans les limites de protection de l'app.", "Este paso se ejecuta sin los límites de protección de la app.", "Questo passaggio viene eseguito senza i limiti di protezione dell'app."],
+        .later: ["Later tasks could use it. If you did not expect this, say no: the result of this task stays.", "Наступні завдання зможуть це використовувати. Якщо ви цього не очікували, відмовте: результат цього завдання залишиться.", "Следующие задачи смогут это использовать. Если вы этого не ожидали, откажите: результат этой задачи останется.", "Kolejne zadania będą mogły z tego korzystać. Jeśli się tego nie spodziewasz, odmów: wynik tego zadania zostanie.", "Spätere Aufgaben könnten das verwenden. Wenn Sie das nicht erwartet haben, lehnen Sie ab: Das Ergebnis dieser Aufgabe bleibt.", "Les tâches suivantes pourront s'en servir. Si vous ne vous y attendiez pas, refusez : le résultat de cette tâche reste.", "Las próximas tareas podrán usarlo. Si no lo esperabas, di que no: el resultado de esta tarea se conserva.", "Le prossime attività potranno usarlo. Se non te lo aspettavi, rifiuta: il risultato di questa attività resta."],
         .working: ["Working…", "Працюю…", "Работаю…", "Pracuję…", "In Arbeit…", "En cours…", "Trabajando…", "Al lavoro…"],
         .waiting: ["Waiting for your answer…", "Чекаю на вашу відповідь…", "Жду вашего ответа…", "Czekam na odpowiedź…", "Warte auf Ihre Antwort…", "En attente de votre réponse…", "Esperando tu respuesta…", "In attesa della risposta…"],
         .steps: ["steps", "кроків", "шагов", "kroków", "Schritte", "étapes", "pasos", "passaggi"],
@@ -129,6 +131,8 @@ public struct Phrases: Sendable {
                   ["Change settings of this Mac or its apps.", "Змінити налаштування цього Mac або програм.", "Изменить настройки этого Mac или программ.", "Zmienić ustawienia tego Maca lub aplikacji.", "Einstellungen dieses Mac oder von Apps ändern.", "Modifier les réglages de ce Mac ou d'une app.", "Cambiar ajustes de este Mac o de sus apps.", "Cambiare le impostazioni di questo Mac o delle app."]),
         .automation: (["Control other apps on this Mac: %@.", "Керувати іншими програмами на цьому Mac: %@.", "Управлять другими программами на этом Mac: %@.", "Sterować innymi aplikacjami na tym Macu: %@.", "Andere Apps auf diesem Mac steuern: %@.", "Contrôler d'autres apps de ce Mac : %@.", "Controlar otras apps de este Mac: %@.", "Controllare altre app di questo Mac: %@."],
                       ["Control other apps on this Mac.", "Керувати іншими програмами на цьому Mac.", "Управлять другими программами на этом Mac.", "Sterować innymi aplikacjami na tym Macu.", "Andere Apps auf diesem Mac steuern.", "Contrôler d'autres apps de ce Mac.", "Controlar otras apps de este Mac.", "Controllare altre app di questo Mac."]),
+        .keep: (["Keep for later tasks: %@.", "Зберегти для наступних завдань: %@.", "Сохранить для следующих задач: %@.", "Zachować na kolejne zadania: %@.", "Für spätere Aufgaben aufbewahren: %@.", "Garder pour les tâches suivantes : %@.", "Guardar para próximas tareas: %@.", "Conservare per le prossime attività: %@."],
+                ["Keep a script for later tasks.", "Зберегти скрипт для наступних завдань.", "Сохранить скрипт для следующих задач.", "Zachować skrypt na kolejne zadania.", "Ein Skript für spätere Aufgaben aufbewahren.", "Garder un script pour les tâches suivantes.", "Guardar un script para próximas tareas.", "Conservare uno script per le prossime attività."]),
         .stopPrograms: (["Stop a running program: %@. Unsaved work in it could be lost.", "Зупинити програму: %@. Незбережене в ній може зникнути.", "Остановить программу: %@. Несохранённое в ней может пропасть.", "Zatrzymać program: %@. Niezapisana praca może przepaść.", "Ein laufendes Programm beenden: %@. Ungesichertes kann verloren gehen.", "Arrêter un programme : %@. Le travail non enregistré pourrait être perdu.", "Detener un programa: %@. Lo no guardado podría perderse.", "Fermare un programma: %@. Il lavoro non salvato potrebbe andare perso."],
                         ["Stop running programs. Unsaved work could be lost.", "Зупинити програми. Незбережене може зникнути.", "Остановить программы. Несохранённое может пропасть.", "Zatrzymać programy. Niezapisana praca może przepaść.", "Laufende Programme beenden. Ungesichertes kann verloren gehen.", "Arrêter des programmes. Le travail non enregistré pourrait être perdu.", "Detener programas. Lo no guardado podría perderse.", "Fermare programmi. Il lavoro non salvato potrebbe andare perso."]),
     ]
@@ -145,6 +149,8 @@ public struct Question: Sendable, Identifiable {
     public let details: String
     /// Worth a second opinion from the model; not for the app's own buttons.
     public let explain: Bool
+    /// The details are what the question is about: shown at once.
+    public let showsDetails: Bool
 
     init(reasons: [Risk.Reason], access: Access, canSave: Bool, phrases: Phrases, folder: String = "", details: String, explain: Bool = true) {
         var seen = Set<String>()
@@ -155,9 +161,11 @@ public struct Question: Sendable, Identifiable {
         if access.unlimited { undo = phrases[.unlimited] + " " + phrases[.noUndo] }
         else if access.otherApps { undo = phrases[.partial] }
         else if changes { undo = canSave ? phrases[.trash] : phrases[.noUndo] }
+        else if kinds.contains(.keep) { undo = phrases[.later] }
         else if kinds.contains(.program) { undo = phrases[.contained] }
         else { undo = "" }
         self.details = details
+        showsDetails = kinds.contains(.keep)
         // Plain deleting is said fully by the app; a model tends to add "for good", against the line about the Trash.
         self.explain = explain && kinds != [.delete]
     }

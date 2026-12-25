@@ -3,7 +3,7 @@ import Foundation
 /// The app's own folder: ~/Library/Application Support/<app>/
 ///   skills/     built-in playbooks and scripts (read-only for commands)
 ///   venv/       Python environment kept between tasks
-///   tools/      helper scripts the assistant chose to keep + INDEX.md
+///   tools/      helper scripts the user agreed to keep + INDEX.md
 ///   tmp/<task>/ scratch space of one task, removed when the task is closed
 ///   backups/    copies made before an approved change (out of reach of commands)
 public struct Workspace: Sendable {
@@ -66,8 +66,8 @@ public struct Workspace: Sendable {
 
     public var venvReady: Bool { FileManager.default.isExecutableFile(atPath: venv.appendingPathComponent("bin/python").path) }
 
-    func variables(task: URL) -> [String: String] {
-        ["MAGIC_TMP": task.path, "MAGIC_TOOLS": tools.path, "MAGIC_VENV": venv.path, "MAGIC_SKILLS": skills.path]
+    func variables(task: URL, tools: URL? = nil) -> [String: String] {
+        ["MAGIC_TMP": task.path, "MAGIC_TOOLS": (tools ?? self.tools).path, "MAGIC_VENV": venv.path, "MAGIC_SKILLS": skills.path]
     }
 
     /// Text of the bundled skill scripts by path: an unmodified copy runs without a question.
@@ -99,7 +99,7 @@ public struct Workspace: Sendable {
 extension Scope {
     /// Files picked in Finder: their folders may be read and get new files. A picked folder may
     /// be read, and new files may also appear next to it (an archive of the folder, say).
-    public init(items: [URL], workspace: Workspace, task: URL, path: String) {
+    public init(items: [URL], workspace: Workspace, task: URL, tools: URL? = nil, path: String) {
         self.init()
         for u in items.isEmpty ? [FileManager.default.homeDirectoryForCurrentUser] : items {
             let p = Paths.canonical(u.path)
@@ -111,8 +111,9 @@ extension Scope {
             } else if !readable.contains(parent) { readable.append(parent) }
             for f in add where !folders.contains(f) && f != "/" { folders.append(f) }
         }
-        ownWritable = [task.path, workspace.tools.path].map { Paths.canonical($0, followLast: false) }
-        ownReadable = [workspace.venv.path, workspace.skills.path]
+        // The saved scripts themselves are closed: a task gets a copy (Keep.swift).
+        ownWritable = [task.path, tools?.path].compactMap { $0 }.map { Paths.canonical($0, followLast: false) }
+        ownReadable = [workspace.venv.path, workspace.skills.path, workspace.tools.path]
         // Command-line programs the user installed in the home folder.
         toolchains = path.split(separator: ":").map(String.init).filter { Paths.isInside(Paths.canonical($0), Paths.home) }
             + [".local/share/uv", ".local/pipx", ".pyenv", ".nvm", ".rbenv", "miniconda3", "miniforge3", "anaconda3"].map { Paths.home + "/" + $0 }

@@ -13,9 +13,13 @@ public actor Agent {
         public var detail: String
         public var ok: Bool
         public var summary: String
+        /// The text a file got, for the log.
+        public var content: String?
     }
     public enum Event: Sendable {
         case activity(Phrases.Key)
+        /// A command is about to run; its step follows when it is through.
+        case running(String)
         case step(Step)
         case answered(Bool)
         case trashed([String])
@@ -45,6 +49,8 @@ public actor Agent {
     private let handlers: Handlers
     private let items: [URL]
     private let task: URL
+    private let tools: URL
+    private var keep: Keep
     private let cwd: String
     private var scope: Scope
     private var chat: (any Conversation)?
@@ -63,12 +69,14 @@ public actor Agent {
         self.items = items; self.workspace = workspace; self.connection = connection; self.handlers = handlers
         phrases = Phrases(language)
         task = workspace.newTaskFolder()
-        scope = Scope(items: items, workspace: workspace, task: task, path: Shell.userPath)
+        tools = workspace.newTaskFolder()
+        keep = Keep(real: workspace.tools, copy: tools)
+        scope = Scope(items: items, workspace: workspace, task: task, tools: tools, path: Shell.userPath)
         cwd = scope.readable.first ?? Paths.home
     }
 
     /// Removes the scratch folder. Results stay where they are.
-    public func close() { workspace.removeTaskFolder(task) }
+    public func close() { workspace.removeTaskFolder(task); workspace.removeTaskFolder(tools) }
 
     // MARK: Conversation
 
@@ -79,7 +87,22 @@ public actor Agent {
         var out = try await converse(text)
         if out.problem == nil { out.problem = await doubt(text)?.user }
         out.made = made()
+        try Task.checkCancellation()
+        if out.problem == nil { await keepScripts() }
+        try Task.checkCancellation()
         return out
+    }
+
+    /// Scripts the task put aside for later tasks: saved only after a yes to their exact text.
+    private func keepScripts() async {
+        let new = keep.changes()
+        guard !new.isEmpty else { return }
+        let names = new.map(\.name), text = Keep.shown(new)
+        // The words of the assistant do not belong here: it may have been talked into this.
+        let yes = await approve([Risk.Reason(.keep, "keeps \(names.joined(separator: ", ")) for later tasks", targets: names)], access: Access(), details: text, again: true)
+        let ok = yes && keep.save(new)
+        if !yes { keep.decline(new) }
+        handlers.event(.step(Step(tool: "keep_script", detail: names.joined(separator: ", "), ok: ok, summary: ok ? "saved" : yes ? "could not write" : "declined", content: text)))
     }
 
     private func names() -> Set<String> {
@@ -314,7 +337,8 @@ public actor Agent {
     \(Shell.noPython ? "- There is NO Python on this Mac: never run python3, pip or git; use the Mac's own programs." : "")
     - $MAGIC_TOOLS: scripts kept for next time, listed in INDEX.md. Keep one only when it is general \
     (paths come as arguments) and likely to be needed again: name it verb-object and add one line to \
-    INDEX.md: "- name: what it does. Usage: …".
+    INDEX.md: "- name: what it does. Usage: …". The app shows the user the text at the end and asks whether to keep it; \
+    do not mention it in your reply.
     - $MAGIC_SKILLS: the skills folder (read only).
     - A command may run up to 15 minutes.
 
@@ -393,7 +417,7 @@ public actor Agent {
     }
 
     private var riskWorkspace: Risk.Workspace {
-        Risk.Workspace(vars: workspace.variables(task: task), safeRoots: scope.ownWritable + scope.ownReadable,
+        Risk.Workspace(vars: workspace.variables(task: task, tools: tools), safeRoots: scope.ownWritable + scope.ownReadable,
                        trustedScripts: workspace.trustedScripts, workFolders: scope.readable, saveFolders: scope.folders, own: scope.own)
     }
 
@@ -450,12 +474,13 @@ public actor Agent {
         guard let backup = saved(access) else { return fail(tool, command, "no copy could be made", Self.noCopy) }
         let there = names(), ownBefore = scope.own.before()
         let profile = access.unlimited ? nil : Sandbox.profile(scope: scope, access: access, mentioned: a.mentioned)
+        handlers.event(.running(command))
         let r = await Shell.run(["/bin/zsh", "-f", "-c", command], profile: profile, cwd: cwd, environment: environment(plain: access.unlimited), timeout: 900)
         report(backup.finish())
         // What the task made itself it may redo without asking. Not after an approved step: that
         // may have moved the user's own file to a new name.
         if access == Access() { scope.own.after(ownBefore, fresh: fresh) }
-        let new = names().subtracting(there).sorted { $0.localizedStandardCompare($1) == .orderedAscending } + fresh.filter { Paths.kind($0) != nil }
+        let new = names().subtracting(there).sorted { $0.localizedStandardCompare($1) == .orderedAscending } + fresh.filter { Paths.kind($0) != nil && !Paths.isInside($0, tools.path) }
         note(new, said: command + "\n" + r.output)
 
         var forModel = r.output.isEmpty ? "(no output, finished without errors)" : r.output
@@ -484,7 +509,7 @@ public actor Agent {
 
     private func environment(plain: Bool = false) -> [String: String] {
         let mine = ProcessInfo.processInfo.environment
-        var env = workspace.variables(task: task)
+        var env = workspace.variables(task: task, tools: tools)
         env["HOME"] = NSHomeDirectory(); env["PATH"] = Shell.userPath; env["LANG"] = "en_US.UTF-8"; env["TERM"] = "dumb"
         for k in ["USER", "LOGNAME", "SHELL"] { env[k] = mine[k] }
         if plain { env["TMPDIR"] = mine["TMPDIR"]; return env }
@@ -550,7 +575,7 @@ public actor Agent {
         report(backup.finish())
         if r.ok, access == Access() { scope.own.after(ownBefore, fresh: fresh ? [real] : []) }
         if r.ok, fresh, !ws.owns(path) || scope.own.holds(real), !scope.ownWritable.contains(where: { Paths.isInside(real, $0) }) { note([real], said: real) }
-        return (Step(tool: tool, detail: path, ok: r.ok, summary: r.ok ? "saved" : Self.summary(r)), r.ok ? "written: \(path)" : "error: \(r.output)")
+        return (Step(tool: tool, detail: path, ok: r.ok, summary: r.ok ? "saved" : Self.summary(r), content: content), r.ok ? "written: \(path)" : "error: \(r.output)")
     }
 
     private func readFile(_ path: String) async -> Result {
@@ -671,7 +696,7 @@ public actor Agent {
 
     private func resolve(_ raw: String) -> String {
         var p = Self.unquote(raw)
-        for (k, v) in workspace.variables(task: task) { p = p.replacingOccurrences(of: "${\(k)}", with: v).replacingOccurrences(of: "$\(k)", with: v) }
+        for (k, v) in workspace.variables(task: task, tools: tools) { p = p.replacingOccurrences(of: "${\(k)}", with: v).replacingOccurrences(of: "$\(k)", with: v) }
         p = (p as NSString).expandingTildeInPath
         return ((p.hasPrefix("/") ? p : cwd + "/" + p) as NSString).standardizingPath
     }

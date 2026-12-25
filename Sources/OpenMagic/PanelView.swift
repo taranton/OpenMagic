@@ -661,6 +661,7 @@ struct MagicPanelView: View {
         case "write_file": return L("wrote ", "записано ") + name
         case "list_folder": return L("looked into ", "переглянуто ") + name
         case "open_skill": return L("recipes: ", "рецепти: ") + t.detail
+        case "keep_script": return L("for later: ", "на потім: ") + t.detail
         default: return t.tool
         }
     }
@@ -737,7 +738,7 @@ struct MagicPanelView: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.orange.opacity(0.35), lineWidth: 1))
         .task(id: c.id) {
             // The card can appear under the pointer in the middle of a click.
-            showDetails = false; armed = false
+            showDetails = c.question.showsDetails; armed = false
             try? await Task.sleep(for: .seconds(0.8))
             armed = true
         }
@@ -865,6 +866,7 @@ struct MagicPanelView: View {
                         ForEach(library.history) { item in
                             HistoryRow(item: item, saved: library.isSaved(item.commands.first ?? ""),
                                        use: { controller.reuse(item) },
+                                       log: library.hasLog(item.id) ? { NSWorkspace.shared.open(library.log(item.id).url) } : nil,
                                        save: { library.toggleSaved(item.commands.first ?? "") },
                                        delete: { library.deleteHistory(item.id) })
                         }
@@ -909,6 +911,7 @@ private struct HistoryRow: View {
     let item: HistoryItem
     let saved: Bool
     let use: () -> Void
+    let log: (() -> Void)?
     let save: () -> Void
     let delete: () -> Void
     @State private var hover = false
@@ -930,13 +933,21 @@ private struct HistoryRow: View {
                 HStack(spacing: 5) {
                     Image(systemName: item.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                         .foregroundStyle(item.ok ? Color.green.opacity(0.8) : Color.orange)
-                    Text(item.date, format: .relative(presentation: .named).locale(Locale(identifier: L("en", "uk"))))
+                    // Given as a format, the date would come out in the language of the Mac, not of the app.
+                    Text(item.date.formatted(.relative(presentation: .named).locale(Locale(identifier: L("en", "uk")))))
                     if !item.files.isEmpty {
                         Text("·")
                         Text(filesLabel).lineLimit(1).truncationMode(.middle)
                     }
                     if item.commands.count > 1 {
                         Text(L("· \(item.commands.count) messages", "· повідомлень: \(item.commands.count)"))
+                    }
+                    if let log {
+                        Text("·")
+                        Button(action: log) { Text(L("commands", "команди")).underline() }
+                            .buttonStyle(.plain)
+                            .fixedSize()
+                            .help(L("Show every command that was run", "Показати всі виконані команди"))
                     }
                 }
                 .font(.system(size: 10.5)).foregroundStyle(.tertiary)
@@ -962,6 +973,7 @@ private struct HistoryRow: View {
         .contextMenu {
             Button(L("Use again", "Використати знову"), action: use)
             Button(saved ? L("Remove from quick commands", "Вилучити зі швидких команд") : L("Save as a quick command", "Зберегти як швидку команду"), action: save)
+            if let log { Button(L("Show the commands that were run", "Показати виконані команди"), action: log) }
             if let f = item.files.first {
                 Button(L("Show in Finder", "Показати у Finder")) {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f)])

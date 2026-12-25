@@ -48,7 +48,7 @@ public struct Access: Sendable, Equatable {
                 read += r.targets ?? []
             case .readOutside: read += r.targets ?? []
             case .internet: internet = true
-            case .program: break                 // still contained
+            case .program, .keep: break          // still contained
             case .automation: otherApps = true
             case .install, .system, .stopPrograms: unlimited = true
             }

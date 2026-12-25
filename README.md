@@ -99,6 +99,10 @@ Two layers, and neither depends on the AI behaving well:
    appear next to the files you picked, there is no internet, and passwords, keys, mail and browser data can't be read.
    Your yes opens only what you were asked about.
 
+The AI can be fooled by text hidden in a file, so the app doesn't count on it to resist. A helper script it wants to keep
+for later tasks is shown to you in full first. In History, every task has a log of the exact commands that were run and
+the scripts that were written. It stays on your Mac and is deleted together with the history entry.
+
 If a copy can't be put in the Trash first, nothing is changed. Text inside your files can't approve a step, only the
 buttons can.
 

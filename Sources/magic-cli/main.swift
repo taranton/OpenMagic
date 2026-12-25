@@ -1,6 +1,7 @@
 // Developer tool: runs one task from Terminal, without the app.
 //   magic-cli --address http://localhost:11434/v1 --model NAME [--answer yes|no] [--data DIR] --task "…" FILE…
-// Keys, when needed, come from the environment variable MAGIC_KEY.
+// Keys, when needed, come from the environment variable MAGIC_KEY,
+// additional headers for a server behind a gate from MAGIC_HEADERS ("Name: value", one per line).
 import Foundation
 import MagicCore
 
@@ -13,7 +14,8 @@ while let a = it.next() {
 }
 let provider = Provider(rawValue: opts["provider"] ?? "compatible") ?? .compatible
 let key = ProcessInfo.processInfo.environment["MAGIC_KEY"] ?? ""
-let connection = Connection(provider: provider, address: opts["address"] ?? "", model: opts["model"] ?? "") { key }
+let headers = ExtraHeader.parse(ProcessInfo.processInfo.environment["MAGIC_HEADERS"] ?? "")
+let connection = Connection(provider: provider, address: opts["address"] ?? "", model: opts["model"] ?? "", headers: { headers }) { key }
 
 if opts["check"] != nil {
     do {

@@ -68,9 +68,10 @@ OpenMagic itself has no account, no ads and no tracking.
 | Ollama | `http://localhost:11434/v1`. Raise the context size to at least 16k, the default is too short |
 | LM Studio | `http://localhost:1234/v1`, with a model loaded and a context of at least 16k |
 | Your own server or another service | its OpenAI-compatible address, and a key if it wants one |
+| Your own server behind Cloudflare Access or another gate | its `https` address, and the names and values the gate asks for under **Additional headers** |
 
 The model must be able to use tools. **Check connection** in Settings tries it and tells you. Small models (about 4B)
-manage simple jobs, bigger ones make fewer mistakes. Keys are kept in the macOS Keychain.
+manage simple jobs, bigger ones make fewer mistakes. Keys and headers are kept in the macOS Keychain.
 
 ![Settings](docs/settings.png)
 

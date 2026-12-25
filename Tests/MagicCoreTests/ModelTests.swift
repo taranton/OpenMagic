@@ -165,6 +165,75 @@ import TestSupport
         #expect(other.requests.isEmpty)
     }
 
+    // MARK: Additional headers
+
+    static let gate = [ExtraHeader(name: "X-Gate-Id", value: "gate-id"), ExtraHeader(name: "X-Gate-Secret", value: "gate-secret")]
+    func guarded(_ s: StubServer, _ p: Provider = .compatible, _ h: [ExtraHeader] = gate) -> Connection {
+        var c = connection(p, s); c.headers = { h }; return c
+    }
+
+    @Test func headersGoWithEveryRequest() async throws {
+        let s = try await StubServer([.init(#"{"data":[{"id":"m"}]}"#), StubServer.call("report_number", ["number": 7]), StubServer.say("x")])
+        let c = guarded(s)
+        _ = try await Models.list(c)
+        #expect(try await Models.checkTools(c) == .yes)
+        let chat = Models.conversation(c, system: "", tools: []); await chat.add(user: "hi"); _ = try await chat.next()
+        #expect(s.requests.map(\.path) == ["/v1/models", "/v1/chat/completions", "/v1/chat/completions"])
+        for r in s.requests { #expect(r.headers["x-gate-id"] == "gate-id" && r.headers["x-gate-secret"] == "gate-secret" && r.headers["authorization"] == "Bearer test-key") }
+    }
+
+    @Test func headersOnlyForTheOwnServerAndOnlyEncrypted() async throws {
+        func sent(_ p: Provider, _ address: String) async throws -> Bool {
+            let r = try await HTTP.request(Connection(provider: p, address: address, model: "m", headers: { Self.gate }) { "k" }, "GET", "/models", body: nil)
+            return r.value(forHTTPHeaderField: "X-Gate-Secret") != nil
+        }
+        for a in ["https://ai.example.com", "ai.example.com/v1", "http://localhost:8080", "127.0.0.1:1234", "http://[::1]:8080/v1"] { #expect(try await sent(.compatible, a), "\(a)") }
+        for a in ["http://ai.example.com", "HTTP://ai.example.com/v1", "192.168.1.5:8080", "box.local:8080", "http://localhost.example.com"] {
+            #expect(try await !sent(.compatible, a), "\(a)")
+            #expect(!ExtraHeader.maySend(to: a), "\(a)")
+        }
+        for p in [Provider.openai, .anthropic, .gemini] { #expect(try await !sent(p, "")) }
+    }
+
+    @Test func headersStayWithTheirHost() async throws {
+        let other = try await StubServer([.init(#"{"data":[]}"#)])
+        let port = URL(string: other.address)!.port!
+        let s = try await StubServer([.init("<html>", status: 302, headers: ["Location": "http://localhost:\(port)/login"])])
+        do { _ = try await Models.list(guarded(s)); Issue.record("no error") }
+        catch { #expect(error.localizedDescription.contains("did not accept the additional headers")) }
+        #expect(other.requests.isEmpty && s.requests.count == 1)
+        do { _ = try await Models.list(connection(.compatible, s)); Issue.record("no error") }
+        catch { #expect(error.localizedDescription.contains("sign-in page")) }
+    }
+
+    @Test func refusalsAtTheGate() async throws {
+        func said(_ a: StubServer.Answer, _ h: [ExtraHeader] = Self.gate) async throws -> String {
+            let s = try await StubServer([a])
+            do { _ = try await Models.list(guarded(s, .compatible, h)); return "" } catch { return error.localizedDescription }
+        }
+        #expect(try await said(.init("<html>Forbidden", status: 403)).contains("did not accept the additional headers"))
+        #expect(try await said(.init("<html>Forbidden", status: 403), []).contains("Access denied"))
+        #expect(try await said(.init(#"{"error":{"message":"model not allowed"}}"#, status: 403)).contains("model not allowed"))
+        let echo = try await said(.init(#"{"error":{"message":"bad header gate-secret"}}"#, status: 400))
+        #expect(echo.contains("•••") && !echo.contains("gate-secret"))
+        #expect(try await said(.init("<html>", status: 524)).contains("100 seconds"))
+    }
+
+    @Test func unusableHeadersAreRefused() async throws {
+        for n in ["Authorization", "HOST", "content-type", "Content-Length", "Proxy-Authorization", "", "Two words", "Назва", "A:B", "A\r\nB"] {
+            #expect(ExtraHeader(name: n, value: "v").problem != nil, "\(n)")
+        }
+        for v in ["", "a\nb", "a\r\nHost: x", "a\u{0}", "ключ"] {
+            let p = ExtraHeader(name: "X-A", value: v).problem
+            #expect(p != nil && (v.isEmpty || !p!.contains(v)))
+        }
+        #expect(ExtraHeader(name: " X-A ", value: " b c ") == ExtraHeader(name: "X-A", value: "b c") && Self.gate.allSatisfy { $0.problem == nil })
+        let s = try await StubServer([.init("{}")])
+        await #expect(throws: ModelError.self) { _ = try await Models.list(guarded(s, .compatible, [ExtraHeader(name: "Authorization", value: "x")])) }
+        #expect(s.requests.isEmpty)
+        #expect(ExtraHeader.parse("X-A: 1:2\n\nX-B:z\n") == [ExtraHeader(name: "X-A", value: "1:2"), ExtraHeader(name: "X-B", value: "z")])
+    }
+
     @Test func overloadIsTriedAgain() async throws {
         let s = try await StubServer([.init("{}", status: 503, headers: ["retry-after": "0"]), StubServer.say("fine")])
         let chat = Models.conversation(connection(.compatible, s), system: "", tools: [])

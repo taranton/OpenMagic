@@ -75,9 +75,9 @@ struct SettingsView: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .ignoresSafeArea()
-        .onChange(of: s.provider) { _, _ in key = ""; list = []; check = .idle; signInError = nil }
+        .onChange(of: s.provider) { _, _ in key = ""; drafts = []; headerProblem = nil; list = []; check = .idle; signInError = nil }
         .onChange(of: s.language) { _, _ in check = .idle; loginProblem = nil }
-        .onChange(of: s.address) { _, _ in key = ""; list = []; check = .idle }
+        .onChange(of: s.address) { _, _ in key = ""; drafts = []; headerProblem = nil; list = []; check = .idle }
     }
 
     // MARK: Sidebar
@@ -188,6 +188,8 @@ struct SettingsView: View {
             if Connection.sendsKeyInClear(s.address), s.hasKey {
                 warning(L("This address is not encrypted: others on the same network could read the key and your requests.", "Ця адреса без шифрування: інші в тій самій мережі можуть прочитати ключ і ваші запити."))
             }
+            line
+            headerRows
         case .openai: keyRow("platform.openai.com")
         case .anthropic: keyRow("platform.claude.com")
         case .gemini: keyRow("aistudio.google.com")
@@ -206,6 +208,72 @@ struct SettingsView: View {
             }
             if let e = signInError { warning(e) }
         }
+    }
+
+    // MARK: Additional headers (folded: only a server behind a gate needs them)
+
+    private struct Draft: Identifiable { let id = UUID(); var name = "", value = "" }
+    /// Said right there: the status card may be out of sight below.
+    @State private var headerProblem: String?
+    @State private var showHeaders = false
+    @State private var drafts: [Draft] = []
+
+    @ViewBuilder private var headerRows: some View {
+        Button { showHeaders.toggle(); if showHeaders, drafts.isEmpty, s.headerNames.isEmpty { drafts = [Draft()] } } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary).rotationEffect(.degrees(showHeaders ? 90 : 0))
+                Text(L("Additional headers", "Додаткові заголовки")).font(.system(size: 13))
+                Spacer(minLength: 8)
+                Text(s.headerNames.isEmpty ? L("For a server behind a gate", "Для сервера за захистом") : L("Saved: \(s.headerNames.count)", "Збережено: \(s.headerNames.count)"))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(showHeaders ? L("shown", "показано") : L("hidden", "сховано"))
+        if !s.headerNames.isEmpty, !ExtraHeader.maySend(to: s.address) {
+            warning(L("The additional headers are not sent: this address is not encrypted. Use one that begins with https.", "Додаткові заголовки не надсилаються: ця адреса без шифрування. Потрібна адреса, що починається з https."))
+        }
+        if showHeaders {
+            ForEach(s.headerNames, id: \.self) { n in
+                HStack(spacing: 8) {
+                    Text(n).font(.system(size: 12.5)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Label(L("Saved in Keychain", "Збережено у В’язці"), systemImage: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(.green)
+                    Button(L("Remove", "Вилучити")) { change { try s.removeHeader(n) } }.accessibilityLabel(L("Remove \(n)", "Вилучити \(n)"))
+                }
+            }
+            ForEach($drafts) { $h in
+                HStack(spacing: 8) {
+                    field(nil) { TextField("", text: $h.name, prompt: Text(L("Name", "Назва"))).autocorrectionDisabled() }
+                    field(nil) { SecureField("", text: $h.value, prompt: Text(L("Value", "Значення"))).onSubmit(saveHeaders) }
+                    Button { let id = h.id; drafts.removeAll { $0.id == id } } label: { Image(systemName: "minus.circle").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain).accessibilityLabel(L("Remove this line", "Вилучити цей рядок"))
+                }
+            }
+            if let p = headerProblem { warning(p) }
+            HStack(spacing: 8) {
+                Menu(L("Add", "Додати")) {
+                    Button(L("Cloudflare Access", "Cloudflare Access")) {
+                        drafts.removeAll { $0.name.isEmpty && $0.value.isEmpty }
+                        let have = Set((s.headerNames + drafts.map(\.name)).map { $0.lowercased() })
+                        drafts += ExtraHeader.cloudflareAccess.filter { !have.contains($0.lowercased()) }.map { Draft(name: $0) }
+                    }
+                    Button(L("Other", "Інший")) { drafts.append(Draft()) }
+                }
+                .frame(width: 110)
+                Spacer(minLength: 8)
+                if !drafts.isEmpty {
+                    Button(action: saveHeaders) { Text(L("Save", "Зберегти")).frame(maxWidth: .infinity) }.frame(width: Self.side)
+                        .disabled(drafts.allSatisfy { $0.value.trimmingCharacters(in: .whitespaces).isEmpty })
+                }
+            }
+        }
+    }
+
+    private func change(_ act: () throws -> Void) { do { try act(); check = .idle; headerProblem = nil } catch { headerProblem = error.localizedDescription } }
+    private func saveHeaders() {
+        change { try s.addHeaders(drafts.filter { !($0.name.isEmpty && $0.value.isEmpty) }.map { ExtraHeader(name: $0.name, value: $0.value) }); drafts = [] }
     }
 
     private func keyRow(_ hint: String) -> some View {
@@ -422,10 +490,10 @@ struct SettingsView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func field<C: View>(@ViewBuilder _ f: () -> C) -> some View {
+    private func field<C: View>(_ width: CGFloat? = 245, @ViewBuilder _ f: () -> C) -> some View {
         f().textFieldStyle(.plain).labelsHidden().font(.system(size: 12.5))
             .padding(.horizontal, 9).frame(height: 27)
-            .frame(width: 245)
+            .frame(width: width)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.05)))
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
     }

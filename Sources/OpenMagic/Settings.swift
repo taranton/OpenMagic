@@ -48,6 +48,8 @@ final class Settings: ObservableObject {
     @Published private var toolSupport: [String: String] { didSet { d.set(toolSupport, forKey: "toolSupport") } }
     /// Which key fields are filled, without reading the keys themselves.
     @Published private(set) var savedKeys: Set<String> { didSet { d.set(Array(savedKeys), forKey: "savedKeys") } }
+    /// Names of the additional headers per address; their values are in the Keychain only.
+    @Published private var headerNameLists: [String: [String]] { didSet { d.set(headerNameLists, forKey: "headerNames") } }
     @Published var signedIn = false
 
     let chatGPT: ChatGPTSignIn
@@ -61,6 +63,7 @@ final class Settings: ObservableObject {
         models = d.dictionary(forKey: "models") as? [String: String] ?? [:]
         toolSupport = d.dictionary(forKey: "toolSupport") as? [String: String] ?? [:]
         savedKeys = Set(d.stringArray(forKey: "savedKeys") ?? [])
+        headerNameLists = d.dictionary(forKey: "headerNames") as? [String: [String]] ?? [:]
         if let data = d.data(forKey: "shortcut") { shortcut = try? JSONDecoder().decode(Shortcut?.self, from: data) } else { shortcut = .standard }
         let host = d.string(forKey: "installationID") ?? UUID().uuidString.lowercased()
         d.set(host, forKey: "installationID")
@@ -101,9 +104,41 @@ final class Settings: ObservableObject {
         return true
     }
 
+    // MARK: Additional headers
+
+    /// Kept per address like the key, so another server never gets them.
+    private var headerAccount: String { "headers." + slot }
+    var headerNames: [String] { headerNameLists[slot] ?? [] }
+
+    nonisolated private static func headers(_ keys: KeyStore, _ account: String) throws -> [ExtraHeader] {
+        guard let d = keys.get(account), let all = try? JSONDecoder().decode([ExtraHeader].self, from: d) else {
+            throw ModelError.message(L("The additional headers could not be read from the Keychain.", "Не вдалося прочитати додаткові заголовки з В’язки."))
+        }
+        return all
+    }
+    private func keepHeaders(_ all: [ExtraHeader]) throws {
+        guard keys.set(all.isEmpty ? nil : try JSONEncoder().encode(all), headerAccount) else {
+            throw ModelError.message(L("The Keychain did not accept the change.", "В’язка не прийняла зміну."))
+        }
+        headerNameLists[slot] = all.isEmpty ? nil : all.map(\.name)
+    }
+    /// One with the same name takes the place of the earlier one.
+    func addHeaders(_ new: [ExtraHeader]) throws {
+        if let p = new.lazy.compactMap(\.problem).first { throw ModelError.message(p) }
+        var all = headerNames.isEmpty ? [] : try Self.headers(keys, headerAccount)
+        for h in new {
+            if let i = all.firstIndex(where: { $0.name.lowercased() == h.name.lowercased() }) { all[i] = h } else { all.append(h) }
+        }
+        try keepHeaders(all)
+    }
+    func removeHeader(_ name: String) throws {
+        try keepHeaders(headerNames.count < 2 ? [] : try Self.headers(keys, headerAccount).filter { $0.name != name })
+    }
+
     var connection: Connection {
+        let headerAccount = headerAccount, hasHeaders = provider == .compatible && !headerNames.isEmpty
         let account = keyAccount, has = hasKey, keys = keys, signIn = chatGPT, isPlan = provider == .chatgpt
-        return Connection(provider: provider, address: address, model: model, thinking: thinking) {
+        return Connection(provider: provider, address: address, model: model, thinking: thinking, headers: { hasHeaders ? try Self.headers(keys, headerAccount) : [] }) {
             if isPlan { return try await signIn.accessToken() }
             return has ? String(decoding: keys.get(account) ?? Data(), as: UTF8.self) : ""
         }

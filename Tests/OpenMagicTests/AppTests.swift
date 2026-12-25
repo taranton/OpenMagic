@@ -178,6 +178,32 @@ final class Rig {
         #expect(!r.settings.hasKey && r.keys.names == ["key.openai"])
     }
 
+    @Test func headersGoOnlyToTheKeyStoreAndTheirServer() throws {
+        let r = Rig(address: "https://one.example.com/v1"), s = r.settings
+        #expect(try s.headerNames.isEmpty && s.connection.headers().isEmpty && r.keys.names.isEmpty)
+        try s.addHeaders([.init(name: "X-Id", value: "id-value"), .init(name: "X-Secret", value: "hidden-value")])
+        #expect(s.headerNames == ["X-Id", "X-Secret"] && r.keys.names == ["headers.compatible|https://one.example.com/v1"])
+        let stored = UserDefaults(suiteName: r.suite)!.persistentDomain(forName: r.suite) ?? [:]
+        #expect(!"\(stored)".contains("hidden-value") && !"\(stored)".contains("id-value"))
+        #expect(throws: ModelError.self) { try s.addHeaders([.init(name: "Authorization", value: "x")]) }
+        try s.addHeaders([.init(name: "x-id", value: "new")])
+        #expect(try s.connection.headers() == [.init(name: "x-id", value: "new"), .init(name: "X-Secret", value: "hidden-value")])
+        // Another server or provider gets none; the first one has them again, also after a restart.
+        s.address = "https://two.example.com/v1"
+        #expect(try s.headerNames.isEmpty && s.connection.headers().isEmpty)
+        s.provider = .openai
+        #expect(try s.connection.headers().isEmpty)
+        s.provider = .compatible; s.address = "https://one.example.com"
+        let again = AppSettings(defaults: UserDefaults(suiteName: r.suite)!, keys: r.keys.store)
+        #expect(try again.headerNames.count == 2 && again.connection.headers().count == 2)
+        r.keys.broken = true
+        #expect(throws: ModelError.self) { try s.removeHeader("X-Secret") }
+        #expect(s.headerNames.count == 2)
+        r.keys.broken = false
+        try s.removeHeader("X-Secret"); #expect(try s.connection.headers().map(\.name) == ["x-id"])
+        try s.removeHeader("x-id"); #expect(s.headerNames.isEmpty && r.keys.names.isEmpty)
+    }
+
     @Test func settingsAreKept() {
         let r = Rig()
         r.settings.address = "http://x.local:5/v1"; r.settings.model = "big"; r.settings.tools = .yes; r.settings.language = "uk"; r.settings.thinking = true

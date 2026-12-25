@@ -34,9 +34,12 @@ public struct Connection: Sendable {
     public var key: @Sendable () async throws -> String
     /// Lets a local model think before it acts: better on hard tasks, much slower.
     public var thinking = false
+    /// For a server of one's own behind a gate. Secrets like the key, and asked for in the same way.
+    public var headers: @Sendable () throws -> [ExtraHeader]
 
-    public init(provider: Provider, address: String = "", model: String, thinking: Bool = false, key: @escaping @Sendable () async throws -> String) {
-        self.provider = provider; self.address = address; self.model = model; self.thinking = thinking; self.key = key
+    public init(provider: Provider, address: String = "", model: String, thinking: Bool = false,
+                headers: @escaping @Sendable () throws -> [ExtraHeader] = { [] }, key: @escaping @Sendable () async throws -> String) {
+        self.provider = provider; self.address = address; self.model = model; self.thinking = thinking; self.headers = headers; self.key = key
     }
 
     /// The model runs on this Mac.
@@ -95,6 +98,7 @@ public enum ModelError: LocalizedError, Sendable {
             case 404: return L("Nothing found at this address, or the model name is wrong.\(detail)", "За цією адресою нічого немає або назва моделі неправильна.\(detail)")
             case 413: return L("The task is too long for this model.\(detail)", "Завдання задовге для цієї моделі.\(detail)")
             case 429: return L("The limit of your account is reached. Try again later.\(detail)", "Ліміт вашого облікового запису вичерпано. Спробуйте пізніше.\(detail)")
+            case 524: return L("The model took too long: the gate in front of the server stops waiting after about 100 seconds.", "Модель відповідала надто довго: захист перед сервером чекає близько 100 секунд.")
             case 500...: return L("The model's server has a problem (\(code)). Try again later.\(detail)", "На сервері моделі збій (\(code)). Спробуйте пізніше.\(detail)")
             default: return L("The model's server refused the request (\(code))\(detail).", "Сервер моделі відхилив запит (\(code))\(detail).")
             }
@@ -195,11 +199,29 @@ enum HTTP {
             r.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
         } else if !key.isEmpty { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        for h in try extra(c, url) { r.setValue(h.value, forHTTPHeaderField: h.name) }
         if let body {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
         }
         return r
+    }
+
+    /// The user's additional headers, when they may go to this address.
+    static func extra(_ c: Connection, _ url: URL) throws -> [ExtraHeader] {
+        guard c.provider == .compatible, ExtraHeader.maySend(to: url) else { return [] }
+        let all = try c.headers()
+        if let p = all.lazy.compactMap(\.problem).first { throw ModelError.message(p) }
+        return all
+    }
+
+    /// The answer came from a gate in front of the server (Cloudflare Access and the like), not from the server.
+    static func gate(_ resp: HTTPURLResponse, _ d: Data, _ sent: [ExtraHeader]) -> ModelError? {
+        let away = (300..<400).contains(resp.statusCode)
+            && resp.value(forHTTPHeaderField: "Location").flatMap { URL(string: $0, relativeTo: resp.url)?.host }.map { $0 != resp.url?.host } == true
+        guard away || resp.statusCode == 403, (try? JSONSerialization.jsonObject(with: d)) == nil else { return nil }
+        if !sent.isEmpty { return .message(L("The gate in front of the server did not accept the additional headers. Check them in Settings.", "Захист перед сервером не прийняв додаткові заголовки. Перевірте їх у налаштуваннях.")) }
+        return away ? .message(L("The server sends to a sign-in page instead of answering. If there is a gate in front of it, add its headers in Settings.", "Замість відповіді сервер перенаправляє на сторінку входу. Якщо перед ним стоїть захист, додайте його заголовки в налаштуваннях.")) : nil
     }
 
     static func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -225,19 +247,23 @@ enum HTTP {
     static func json(_ c: Connection, _ method: String, _ tail: String, body: [String: Any]?, headers: [String: String] = [:]) async throws -> [String: Any] {
         var wait = 2.0
         for attempt in 0... {
-            let (d, resp) = try await send(try await request(c, method, tail, body: body, headers: headers))
+            let r = try await request(c, method, tail, body: body, headers: headers)
+            let (d, resp) = try await send(r)
             if (200..<300).contains(resp.statusCode) {
                 let any = try? JSONSerialization.jsonObject(with: d)
                 if let o = any as? [String: Any] { return o }
                 if let a = any as? [Any] { return ["array": a] }
                 throw ModelError.message(L("The server's answer could not be read. Is this an OpenAI-compatible address?", "Не вдалося прочитати відповідь сервера. Чи сумісна ця адреса з OpenAI?"))
             }
+            let secrets = c.provider == .compatible ? try extra(c, r.url!) : []
+            if c.provider == .compatible, let g = gate(resp, d, secrets) { throw g }
             // Overload passes by itself.
             if [429, 500, 502, 503, 529].contains(resp.statusCode), attempt < 2, method == "POST", !errorText(d).lowercased().contains("quota") {
                 let after = Double(resp.value(forHTTPHeaderField: "retry-after") ?? "") ?? wait
                 if after <= 30 { try await Task.sleep(for: .seconds(after)); wait *= 3; continue }
             }
-            throw ModelError.http(resp.statusCode, errorText(d))
+            // A server that repeats the request in its complaint must not put a secret on the screen.
+            throw ModelError.http(resp.statusCode, secrets.reduce(errorText(d)) { $0.replacingOccurrences(of: $1.value, with: "•••") })
         }
         fatalError("unreachable")
     }

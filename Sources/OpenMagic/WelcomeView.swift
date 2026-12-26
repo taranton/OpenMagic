@@ -486,7 +486,7 @@ private struct ModelPicture: View {
             MagicGlyph(size: 88 + 3 * sin(t * 2)).shadow(color: Style.spectrum[1].opacity(0.45), radius: 16, y: 6).position(star)
             node(0, "desktopcomputer", L("On this Mac", "На цьому Mac"), L("Ollama or LM Studio: free, nothing leaves the Mac", "Ollama або LM Studio: безплатно, нічого не виходить за межі Mac"))
             node(1, "person.crop.circle.badge.checkmark", L("ChatGPT plan", "План ChatGPT"), L("Sign in with your account, no key needed", "Увійдіть у свій обліковий запис, без ключа"))
-            node(2, "key.fill", L("Your own key", "Власний ключ"), "OpenAI, Anthropic, Gemini, OpenRouter")
+            node(2, "key.fill", L("Your own key", "Власний ключ"), L("OpenAI, Anthropic, OpenRouter, or a free one from Google Gemini", "OpenAI, Anthropic, OpenRouter або безкоштовний від Google Gemini"))
         }
     }
     private func node(_ i: Int, _ icon: String, _ title: String, _ sub: String) -> some View {

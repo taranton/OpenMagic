@@ -192,7 +192,17 @@ struct SettingsView: View {
             headerRows
         case .openai: keyRow("platform.openai.com")
         case .anthropic: keyRow("platform.claude.com")
-        case .gemini: keyRow("aistudio.google.com")
+        case .gemini:
+            keyRow("aistudio.google.com")
+            if !s.hasKey {
+                line
+                row(L("No key yet?", "Ще немає ключа?"), L("Free with a Google account, with a daily limit", "Безкоштовно з обліковим записом Google, з денним лімітом")) {
+                    Link(L("Get a free key", "Отримати ключ"), destination: URL(string: "https://aistudio.google.com/apikey")!).font(.system(size: 12))
+                }
+            }
+            small(L("With a free key, Google may use what is sent to improve its products, and people may read it. Don't use it for private documents.",
+                    "З безкоштовним ключем Google може використовувати надіслане для поліпшення своїх продуктів, і це можуть читати люди. Не беріть його для приватних документів."))
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .chatgpt:
             row(L("Account", "Обліковий запис"), s.signedIn ? L("Using ChatGPT plan", "Використовується підписка ChatGPT") : L("Uses your ChatGPT plan, no key needed", "Ваша підписка ChatGPT, без ключа")) {
                 if s.signedIn {
@@ -351,7 +361,7 @@ struct SettingsView: View {
             switch r {
             case .success(let l):
                 list = l
-                if s.model.isEmpty, l.count == 1 { s.model = l[0].id }
+                if s.model.isEmpty, let m = l.count == 1 ? l[0].id : provider == .gemini ? Models.newestFlash(l) : nil { s.model = m }
                 check = l.isEmpty ? .failed(L("The server has no models yet.", "На сервері ще немає моделей.")) : .ok(L("\(l.count) model\(l.count == 1 ? "" : "s") available", "Доступно моделей: \(l.count)"))
             case .failure(let e): check = .failed(e.localizedDescription)
             }

@@ -123,6 +123,14 @@ public protocol Conversation: Actor {
 }
 
 public enum Models {
+    /// Google's list is long and mostly not for this work. The newest plain Flash is a sensible start, and it has a free tier.
+    public static func newestFlash(_ list: [ModelInfo]) -> String? {
+        list.compactMap { m -> (String, [Int])? in
+            guard let r = m.id.wholeMatch(of: #/(?:models/)?gemini-(\d+)(?:\.(\d+))?-flash/#) else { return nil }
+            return (m.id, [Int(r.1) ?? 0, r.2.flatMap { Int($0) } ?? 0])
+        }.max { $0.1.lexicographicallyPrecedes($1.1) }?.0
+    }
+
     public static func conversation(_ c: Connection, system: String, tools: [ToolSpec]) -> any Conversation {
         switch c.provider {
         case .anthropic: return AnthropicConversation(c, system: system, tools: tools)

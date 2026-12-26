@@ -13,6 +13,14 @@ import TestSupport
         return c
     }
 
+    @Test func newestPlainFlashIsSuggested() {
+        func pick(_ ids: String...) -> String? { Models.newestFlash(ids.map { ModelInfo(id: $0, name: $0) }) }
+        #expect(pick("gemini-2.5-flash", "gemini-3.10-flash", "gemini-3.8-flash", "gemini-3.1-pro-preview") == "gemini-3.10-flash")
+        #expect(pick("gemini-9-flash-lite", "gemini-9-flash-image", "gemini-3-flash", "gemini-2.5-flash") == "gemini-3-flash")
+        #expect(pick("models/gemini-3.8-flash", "gemini-flash-latest") == "models/gemini-3.8-flash")
+        #expect(pick("gemini-3.1-pro-preview") == nil)
+    }
+
     // MARK: Chat completions
 
     @Test func chatRoundTrip() async throws {

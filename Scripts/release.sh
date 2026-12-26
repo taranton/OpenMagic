@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "${0:A:h}/.."
 : "${SIGN_ID:?a Developer ID Application identity is needed}" "${NOTARY_PROFILE:?a notarytool profile is needed}"
-export SIGN_ID VERSION="${VERSION:-0.1.3}" UNIVERSAL=1 OUT=build/release
+export SIGN_ID VERSION="${VERSION:-0.1.4}" UNIVERSAL=1 OUT=build/release
 Scripts/build.sh
 APP="$OUT/OpenMagic.app"; DMG="$OUT/OpenMagic-$VERSION.dmg"; WORK="$(mktemp -d)"
 
@@ -29,4 +29,5 @@ xcrun stapler staple -q "$DMG"
 
 spctl -a -t exec -vv "$APP"
 spctl -a -t open --context context:primary-signature -vv "$DMG"
+ditto "$DMG" "$OUT/OpenMagic.dmg"   # the same file under a name that stays: the download links point at it
 print "$DMG  $(du -h "$DMG" | cut -f1)"

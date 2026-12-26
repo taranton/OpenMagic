@@ -6,6 +6,22 @@
 
 **Right-click a file on your Mac, say what you want, and it gets done.**
 
+## [⬇ Download OpenMagic for Mac](https://github.com/taranton/OpenMagic/releases/latest/download/OpenMagic.dmg)
+
+**Українською:** [завантажити для Mac](https://github.com/taranton/OpenMagic/releases/latest/download/OpenMagic.dmg) · [як встановити](README.uk.md)
+
+New to GitHub? You don't need an account, and you can ignore the list of files above. Just do this:
+
+1. **[Download the app](https://github.com/taranton/OpenMagic/releases/latest/download/OpenMagic.dmg)** and open the downloaded file.
+2. Drag **OpenMagic** onto the **Applications** folder.
+3. Open OpenMagic from Applications. If macOS asks whether to open an app from the internet, click **Open**. A star
+   appears at the top of the screen.
+4. Click the star, open **Settings** and connect an AI. If you have a ChatGPT plan, just sign in. If not, a
+   [free Google key](#a-free-key-from-google) takes a couple of minutes.
+5. Right-click any file → **Services → OpenMagic**, and write what you want.
+
+You need macOS 14 or newer. The app is signed and checked by Apple.
+
 https://github.com/user-attachments/assets/e2782437-337f-4b0a-a813-8430028eef68
 
 The other day I had to send a video, and it was too big. My new Mac had nothing that could shrink it. It is always
@@ -40,18 +56,8 @@ something bad on purpose: delete a file, go online, read a password. The app has
 
 It is still an early version, and AI makes mistakes. Keep copies of important files and look at the result.
 
-## Try it
-
-1. Download the `.dmg` from [Releases](../../releases), open it and drag OpenMagic to Applications. The app is signed
-   and checked by Apple.
-2. Open it. A short introduction shows how it works, and a star appears in the menu bar.
-3. Connect an AI in Settings (see below).
-4. Right-click a file in Finder → **Services → OpenMagic**, and write what you want.
-
-You can also press **⌃⌥M** with files selected, or click the star.
-
-You need macOS 14 or newer. It is built for Apple silicon and Intel, but I have hardly tested it on Intel yet, so tell
-me how it goes.
+You can also select files and press **⌃⌥M**, or click the star. It is built for Apple silicon and Intel, but I have
+hardly tested it on Intel yet, so tell me how it goes. Older versions are in [Releases](../../releases).
 
 ## Which AI does the work?
 
@@ -60,10 +66,22 @@ You choose:
 - **One on your own Mac**, with [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai). Free, and nothing
   leaves your computer.
 - **Your ChatGPT plan.** Just sign in.
-- **A key** from OpenAI, Anthropic, Google Gemini, OpenRouter and other services.
+- **A key** from OpenAI, Anthropic, Google Gemini, OpenRouter and other services. Google gives one for free, see below.
 
 With an AI from the internet, your request, the file names and whatever it reads to do the job go to that company.
 OpenMagic itself has no account, no ads and no tracking.
+
+### A free key from Google
+
+All you need is a Google account.
+
+1. Open [Google AI Studio](https://aistudio.google.com/apikey), sign in and click **Create API key**. Copy the key.
+2. In OpenMagic open **Settings → Gemini**, paste the key and click **Save**.
+3. Under **Model** choose one with **Flash** in its name, then click **Check connection**.
+
+The free key has a daily limit. Google may use what you send with it to improve its products, and people there may read
+it, so don't use it for private documents. For apps used in the EU, the UK and Switzerland, Google's
+[terms](https://ai.google.dev/gemini-api/terms) ask for a paid key.
 
 <details>
 <summary>Addresses and settings</summary>

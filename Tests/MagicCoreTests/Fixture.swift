@@ -30,7 +30,8 @@ final class Fixture: @unchecked Sendable {
             let trash = root.deletingLastPathComponent().appendingPathComponent("trash")
             // Like the real one: a second file of the same name gets another name.
             let taken = Paths.kind(trash.appendingPathComponent(u.lastPathComponent).path) != nil
-            try FileManager.default.moveItem(at: u, to: trash.appendingPathComponent(taken ? "2 " + u.lastPathComponent : u.lastPathComponent))
+            do { try FileManager.default.moveItem(at: u, to: trash.appendingPathComponent(taken ? "2 " + u.lastPathComponent : u.lastPathComponent)) }
+            catch { print("TRASH \(u.path) => \(error)"); throw error }
         }
     }()
 

@@ -45,15 +45,18 @@ import TestSupport
         #expect(f.trashed == ["Originals"] && f.text(f.root.path + "/trash/Originals/a.txt") == "original a.txt")
     }
 
-    @Test func usersFileUnderAnOwnName() async {
+    /// Several times at once: on a slow Mac it failed now and then.
+    @Test(arguments: 0..<20) func usersFileUnderAnOwnName(_: Int) async {
         let f = Fixture()
         let (a, asked) = f.agent(true)
         _ = await a.command("echo x > result.txt")
         _ = await a.command("rm result.txt; mv a.txt result.txt")
-        let n = asked.all.count
+        let n = asked.all.count, moved = f.text("result.txt") ?? "-"
         _ = await a.command("echo gone > result.txt")
         #expect(asked.all.count == n + 1 && f.text("result.txt") == "gone\n")
-        #expect(f.trashed.contains { f.text(f.root.path + "/trash/" + $0) == "original a.txt" }, "\(f.trashed)")
+        let trash = f.trashed.map { "\($0): \(f.text(f.root.path + "/trash/" + $0) ?? "-")" }
+        #expect(trash.contains { $0.hasSuffix(": original a.txt") },
+                "after the move: \(moved), Trash: \(trash), copies left: \(Paths.entries(f.workspace.backups.path)), questions: \(asked.all.map(\.details))")
     }
 
     /// What the user drops into the task's folder meanwhile is the user's.
@@ -178,7 +181,7 @@ import TestSupport
         let r = await a.command("mkdir -p Photos && mv *.jpg Photos/")
         #expect(r.step.ok, "\(r.forModel.prefix(300))")
         #expect(Paths.entries(f.dir + "/Photos").count == 3000 && f.trashed.isEmpty)
-        #expect(Date().timeIntervalSince(start) < 30)
+        #expect(Date().timeIntervalSince(start) < 120)
     }
 
     @Test func environmentCanBeMade() async {

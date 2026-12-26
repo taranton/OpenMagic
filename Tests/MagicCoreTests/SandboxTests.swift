@@ -108,22 +108,30 @@ import Testing
         #expect(f.exists("f6.dat"))
     }
 
+    /// Looks for the program itself: how long a step takes differs a lot from one Mac to another.
     @Test func nothingKeepsRunning() async throws {
         let f = Fixture()
-        let r = await f.contained("(sleep 3; echo late > late.txt) & echo started")
-        #expect(r.ok)
-        try await Task.sleep(for: .seconds(4))
-        #expect(!f.exists("late.txt"))
+        let nap = "sleep 600.\(getpid())"
+        let r = await f.contained("(echo x > begun.txt; \(nap); echo late) & while [ ! -e begun.txt ]; do sleep 0.1; done; echo started")
+        #expect(r.ok, "\(r.output)")
+        #expect(f.exists("begun.txt"))
+        let look = Process()
+        look.executableURL = URL(fileURLWithPath: "/usr/bin/pkill"); look.arguments = ["-9", "-f", nap]
+        try look.run(); look.waitUntilExit()
+        #expect(look.terminationStatus == 1, "still running")      // 1: there was nothing to stop
     }
 
+    /// The program would run for ten minutes, so a slow Mac cannot be taken for one that never stopped it.
     @Test func timeoutAndCancel() async {
-        let start = Date()
-        let r = await Shell.run(["/bin/zsh", "-c", "sleep 30"], cwd: "/", environment: [:], timeout: 1)
-        #expect(!r.ok && Date().timeIntervalSince(start) < 8)
-        let task = Task { await Shell.run(["/bin/zsh", "-c", "sleep 30"], cwd: "/", environment: [:], timeout: 60) }
+        var start = Date()
+        let r = await Shell.run(["/bin/zsh", "-c", "sleep 600"], cwd: "/", environment: [:], timeout: 1)
+        #expect(!r.ok && r.output.contains("stopped after 1 s"))
+        #expect(Date().timeIntervalSince(start) < 120)
+        start = Date()
+        let task = Task { await Shell.run(["/bin/zsh", "-c", "sleep 600"], cwd: "/", environment: [:], timeout: 590) }
         try? await Task.sleep(for: .milliseconds(300))
         task.cancel()
-        _ = await task.value
-        #expect(Date().timeIntervalSince(start) < 14)
+        #expect(await !task.value.ok)
+        #expect(Date().timeIntervalSince(start) < 120)
     }
 }

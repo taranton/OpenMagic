@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 @testable import MagicCore
 
 /// A throwaway folder in the home folder (so it counts as the user's own files), removed afterwards.
@@ -22,18 +23,7 @@ final class Fixture: @unchecked Sendable {
         _ = Self.trashInstalled
     }
 
-    /// A stand-in for the Trash beside the app folder of the fixture the copy came from.
-    private static let trashInstalled: Void = {
-        Backup.moveToTrash = { u in
-            var root = u
-            while root.lastPathComponent != "app" { root.deleteLastPathComponent() }
-            let trash = root.deletingLastPathComponent().appendingPathComponent("trash")
-            // Like the real one: a second file of the same name gets another name.
-            let taken = Paths.kind(trash.appendingPathComponent(u.lastPathComponent).path) != nil
-            do { try FileManager.default.moveItem(at: u, to: trash.appendingPathComponent(taken ? "2 " + u.lastPathComponent : u.lastPathComponent)) }
-            catch { print("TRASH \(u.path) => \(error)"); throw error }
-        }
-    }()
+    private static let trashInstalled: Void = { Backup.moveToTrash = { try pretendTrash($0) } }()
 
     deinit { try? FileManager.default.removeItem(at: root) }
 

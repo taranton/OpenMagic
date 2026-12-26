@@ -19,13 +19,7 @@ final class Keys: @unchecked Sendable {
 @MainActor
 final class Rig {
     let root: URL, files: URL, trash: URL, settings: AppSettings, controller: Controller, keys = Keys(), suite: String
-    private static let trashInstalled: Void = {
-        Backup.moveToTrash = { u in
-            var r = u
-            while r.lastPathComponent != "app" { r.deleteLastPathComponent() }
-            try FileManager.default.moveItem(at: u, to: r.deletingLastPathComponent().appendingPathComponent("trash/" + u.lastPathComponent))
-        }
-    }()
+    private static let trashInstalled: Void = { Backup.moveToTrash = { try pretendTrash($0) } }()
 
     init(address: String = "", model: String = "m") {
         let id = UUID().uuidString.prefix(8)

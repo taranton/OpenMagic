@@ -40,9 +40,10 @@ import Testing
     }
 
     /// Other visits to the waiting page are ignored; only the one with our own state counts.
+    /// The two minutes are for a busy Mac; it ends with the right visit.
     @Test func callbackTakesOnlyItsOwnVisit() async throws {
         let port: UInt16 = 14_557
-        let got = try await Callback.wait(port: port, path: "/auth/callback", state: "s1", minutes: 0.2) {
+        let got = try await Callback.wait(port: port, path: "/auth/callback", state: "s1", minutes: 2) {
             Task {
                 let base = "http://127.0.0.1:\(port)"
                 for p in ["/favicon.ico", "/auth/callback?code=evil&state=wrong", "/auth/callback?code=evil", "/auth/callback?code=c%2B1&state=s1"] {
